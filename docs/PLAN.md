@@ -970,7 +970,7 @@ and re-checked by Sonnet until no blocking findings; CI green.
   ranking for leftover slots, 🌞 vs ☀️ glanceability, faint emoji on light tints, skeleton → board
   header jump, all states at both sizes light/night with 3 children and 1–12 events.
 
-- [ ] **T-28 Release readiness & v1.0.0** (risk: **high** → Opus, deps: T-27a, M9, M10, M11, T-56; last task before the release)
+- [ ] **T-28 Release readiness & v1.0.0** (risk: **high** → Opus, deps: T-27a, M9, M10, M11, T-56, T-59; last task before the release)
   Acceptance: full review by `reviewer-opus`; gitleaks over full history clean;
   `pnpm audit --prod` without high/critical; release-please release `v1.0.0` published;
   branch-protection settings documented/applied; `CLAUDE.md` switched to PR workflow;
@@ -979,7 +979,7 @@ and re-checked by Sonnet until no blocking findings; CI green.
 
 ## M13 – Review follow-ups
 
-Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28).
+Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28). T-59 is a maintainer request on the parent lock (before T-28).
 
 - [x] **T-50 Worker security** (risk: **high** → Opus, deps: M11)
   Wrong PINs count since the last right PIN (every 5th locks, 15 min doubling to 2 h), every
@@ -1013,6 +1013,37 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
   Plan and progress entries for T-50–T-55; CONFIG/DEPLOY EN + DE describe the real lockout
   and `?key=` rules; the tile size snapshot replaced by an explicit table test; a fall-back
   night band-order test for `buildDayModel`; `Board.test.tsx` uses `fakeBoardWrapper()`.
+- [ ] **T-59 Shorter parent PIN and a one-minute re-entry** (risk: **high** → Opus, deps: M11, T-50, T-51)
+  Goal: a parent who just typed the PIN is not asked again a moment later, and a family may
+  use a 4-digit PIN (also an easy one such as `1234`), with a clear warning that it is easy
+  to guess.
+  Acceptance:
+  1. `KIDBOARD_PARENT_PIN` accepts 4 to 12 ASCII digits (worker, web pad, demo and e2e mock).
+     One repeated digit (`1111`) or a rising/falling run (`1234`, `987654`) and every PIN
+     shorter than 6 digits are *weak*: the editor stays on, the worker logs a configuration
+     warning once per isolate (never the PIN). Unset, non-digits, other lengths and the
+     template value still keep the editor off.
+  2. The weak flag travels only behind a right PIN: the `POST /api/parent/unlock` 200 body
+     carries `weakPin: true` for a weak PIN (absent otherwise; the web schema treats it as
+     optional). Never in `/api/config` or any answer without a session.
+  3. With a weak PIN the editor shows a calm, parent-readable hint (DE + EN, i18n only, AA
+     contrast) that the PIN is easy to guess and how to change it (`KIDBOARD_PARENT_PIN`).
+  4. Re-entry: for 60 seconds after a successful unlock, closing the editor by the parent
+     ("Done", Cancel, Escape) and holding the entry again opens the editor directly with
+     the same session (memory only, never storage), as long as that session has not
+     expired. The idle lock, a hidden tab, the editor being turned off or the access token
+     being wiped, session expiry and a session the worker rejected (403 `parent_locked`,
+     the in-editor PIN pad) forget the session at once: the next hold shows the PIN pad.
+     The 2-second hold stays.
+  5. Tests: worker PIN classification and the unlock body for weak/strong PINs; web pad
+     length 4; re-entry inside and after the 60 s window, after each forgetting lock and
+     after a rejected session; the weak-PIN hint. Existing tests that asserted "every lock
+     drops the session" are changed only for the parent's own close inside the window.
+  6. ADR-0017 records the change and its risk (recomputed guessing time for 4 digits and
+     the weak class, the re-entry window on a tablet children use); ADR-0013 marked as
+     amended; CONFIG, DEPLOY, README (EN + DE), `.dev.vars.example` and the deploy-button
+     variable description say 4 to 12 digits and explain the warning.
+
 - [ ] **T-58 Prebuilt release package for deploys without Git** (risk: medium, deps: T-28)
   Goal: attach a ready-built bundle (worker + assets) to each GitHub release, so a parent can
   deploy with one command and no build on their machine.
@@ -1066,3 +1097,4 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
 | 2026-11-22 | M0 milestone review follow-ups: `autoReturnSeconds` in T-06, `format:check` in DoD, fixture loading note in T-08, typed `Env` in T-10, tsconfig split in T-11 | Findings of the M0 review by reviewer-opus |
 | 2026-11-22 | Worker test tooling renamed to `@cloudflare/vitest-plugin` (T-03, T-08, T-10) | `@cloudflare/vitest-pool-workers` is deprecated on npm and supports only Vitest 4 |
 | 2026-11-26 | New milestone M13 Review follow-ups (T-58 after the v1.0.0 release): T-50–T-55 and T-57 done, T-58 (prebuilt release package for deploys without Git) open; three stale statements corrected: T-01 `.nvmrc` only, T-29 tokens now in `apps/web/src/styles/tokens.css` (single source since T-53), T-42 lockout rule changed by T-50 | Repository, security and simplification review; maintainer asked for a deploy path without a GitHub account |
+| 2026-11-27 | New T-59 in M13 (before T-28): parent PIN 4 to 12 digits, weak PINs (short, repeated digit, runs like `1234`) allowed with a warning in the log and the editor instead of turning the editor off; 60 s re-entry after a successful unlock without the PIN pad; ADR-0017 amends ADR-0013; T-28 also depends on T-59 | Maintainer: being asked for the PIN again right after typing it is annoying, and a 4-digit PIN (also `1234`) should be enough for a family |
