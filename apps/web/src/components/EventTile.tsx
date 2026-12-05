@@ -191,6 +191,15 @@ export function TileStripes({
 }
 
 /**
+ * Box of the emoji on its disc: one em square, the glyph centred in it (and allowed to
+ * overhang it). Emoji fonts differ in advance width (Apple Color Emoji 1em, Noto Color
+ * Emoji about 1.25em), so a box sized by the glyph would leave a fixed disc on one
+ * system and fit on another; a font-independent box keeps every tile layout the same.
+ */
+const DISC_EMOJI_BOX =
+  "flex size-[1em] shrink-0 items-center justify-center whitespace-nowrap";
+
+/**
  * An emoji on a small light disc with a subtle ring, so pale glyphs (🦷, 🥛) stay
  * visible on light tints and dark ones at night. Decorative; `children` are drawn on top
  * (e.g. the "now" clock cue).
@@ -217,7 +226,7 @@ export function EmojiDisc({
     >
       <Emoji
         emoji={emoji}
-        className={`${className} ${past ? "grayscale" : ""}`}
+        className={`${DISC_EMOJI_BOX} ${className} ${past ? "grayscale" : ""}`}
       />
       {children}
     </span>

@@ -53,6 +53,14 @@ describe("EventTile", () => {
       "bg-surface-sunken",
       "inset-ring-border",
     );
+    // The emoji's box is one em square, the glyph centred: an emoji font wider than 1em
+    // (Noto Color Emoji) cannot push the disc's content out of its row.
+    expect(screen.getByText("🏊")).toHaveClass(
+      "size-[1em]",
+      "items-center",
+      "justify-center",
+      "whitespace-nowrap",
+    );
     expect(within(tile()).getByText("🌞")).toHaveClass("text-[1.5rem]");
   });
 

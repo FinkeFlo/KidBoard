@@ -260,10 +260,11 @@ const SUBPIXEL = 0.5;
 /**
  * Every week tile, measured in the browser (T-60): nothing inside a tile leaves its row or
  * the tile (an element inside an `overflow: hidden` box is that box's business, e.g. a
- * truncated title); the emoji sits on its light disc, clear of the tile's top edge
- * (`discClearRem`); the time-of-day icon shares the row with the time; the title is shown
- * (cut with an ellipsis at most); in the six narrow columns the time label ("10:30 PM",
- * "Ganztägig") is never cut. Returns the problems found, an empty list when all is well.
+ * truncated title); the emoji sits centred on its light disc in a one-em box (whatever the
+ * emoji font), clear of the tile's top edge (`discClearRem`); the time-of-day icon shares
+ * the row with the time; the title is shown (cut with an ellipsis at most); in the six
+ * narrow columns the time label ("10:30 PM", "Ganztägig") is never cut. Returns the
+ * problems found, an empty list when all is well.
  */
 export async function weekTileProblems(
   page: Page,
@@ -321,6 +322,30 @@ export async function weekTileProblems(
             clear - 0.01
           ) {
             problems.push(`${name}: disc at the top edge`);
+          }
+          // The emoji's box is one em square whatever the emoji font's advance width
+          // (Noto Color Emoji is about 1.25em wide), and the glyph is centred on the disc.
+          const glyph = disc?.querySelector(".font-emoji");
+          if (disc !== null && glyph !== null && glyph !== undefined) {
+            const glyphBox = glyph.getBoundingClientRect();
+            const em = parseFloat(getComputedStyle(glyph).fontSize);
+            if (
+              Math.abs(glyphBox.width - em) > subpixel ||
+              Math.abs(glyphBox.height - em) > subpixel
+            ) {
+              problems.push(`${name}: emoji box not one em square`);
+            }
+            const range = document.createRange();
+            range.selectNodeContents(glyph);
+            const ink = range.getBoundingClientRect();
+            const discBox = disc.getBoundingClientRect();
+            if (
+              Math.abs(
+                ink.left + ink.width / 2 - (discBox.left + discBox.width / 2),
+              ) > subpixel
+            ) {
+              problems.push(`${name}: emoji off the disc's centre`);
+            }
           }
           const title = tile.querySelector("[data-testid=tile-title]");
           const line = title?.parentElement;
