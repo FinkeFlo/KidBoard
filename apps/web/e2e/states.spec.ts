@@ -67,10 +67,126 @@ test.describe("loading", () => {
           columns.map((column) => column.getBoundingClientRect().width),
         );
       expect(widths[0]).toBeGreaterThan(1.5 * (widths[1] ?? 0));
+      // The loading line spans the bottom strip but never covers the fullscreen control
+      // (it is no pointer target; the control stays the topmost element at its centre).
+      const control = page.getByRole("button", { name: /Fullscreen/ });
+      await expect(control).toBeVisible();
+      const centre = await box(control);
+      const topmost = await page.evaluate(
+        ({ x, y }) => {
+          const hit = document.elementFromPoint(x, y);
+          return hit?.closest("button")?.getAttribute("aria-label") ?? null;
+        },
+        { x: centre.x + centre.width / 2, y: centre.y + centre.height / 2 },
+      );
+      expect(topmost).toMatch(/Fullscreen/);
+      await expect(page.getByRole("status")).toHaveCSS(
+        "pointer-events",
+        "none",
+      );
       // No spinner, no pulse.
       expect(await runningAnimations(page)).toBe(0);
       await expect(page.locator("[class*=animate-]")).toHaveCount(0);
       await expectNoOverflow(page);
+    });
+  }
+});
+
+/** Boxes the skeleton and the board must share (CSS px, viewport coordinates). */
+interface FrameBoxes {
+  header: Rect;
+  columns: Rect[];
+  /** The two rail buttons, top to bottom. */
+  rail: Rect[];
+}
+type Rect = { x: number; y: number; width: number; height: number };
+
+/** Boxes of the loading skeleton (`kind: "skeleton"`) or of the real board. */
+async function frameBoxes(
+  page: Page,
+  kind: "skeleton" | "board",
+): Promise<FrameBoxes> {
+  await page.evaluate(() => document.fonts.ready);
+  const selectors =
+    kind === "skeleton"
+      ? {
+          header: "[data-testid=skeleton-header]",
+          columns: "[data-testid=skeleton-column]",
+          rail: "[data-testid=skeleton-rail-button]",
+        }
+      : {
+          header: "header",
+          columns: "[data-testid=day-column]",
+          rail: "[data-testid=view-toggle] button",
+        };
+  const rects = (selector: string): Promise<Rect[]> =>
+    page.locator(selector).evaluateAll((all) =>
+      all.map((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return { x, y, width, height };
+      }),
+    );
+  const header = await rects(selectors.header);
+  return {
+    header: header[0] ?? { x: 0, y: 0, width: 0, height: 0 },
+    columns: await rects(selectors.columns),
+    rail: await rects(selectors.rail),
+  };
+}
+
+/** Every number of the skeleton lies within `tolerance` px of the board's. */
+function expectRectsClose(
+  actual: Rect[],
+  expected: Rect[],
+  what: string,
+): void {
+  expect(actual, `${what}: count`).toHaveLength(expected.length);
+  expected.forEach((rect, index) => {
+    const got = actual[index];
+    for (const key of ["x", "y", "width", "height"] as const) {
+      expect(
+        Math.abs((got?.[key] ?? Infinity) - rect[key]),
+        `${what} ${String(index)} ${key} (skeleton ${String(got?.[key])}, board ${String(rect[key])})`,
+      ).toBeLessThanOrEqual(2);
+    }
+  });
+}
+
+test.describe("loading skeleton matches the board", () => {
+  // All eight burn-in positions shift the board, so the skeleton shifts the same way:
+  // compared at the same pinned position (centre-left, both axes, corners).
+  for (const burnin of [0, 1, 3, 5, 7]) {
+    test(`header, columns and rail buttons within 2px (burn-in position ${String(burnin)})`, async ({
+      page,
+    }) => {
+      // The skeleton first: held until the API answers (it never does).
+      await page.route("**/api/**", () => new Promise(() => undefined));
+      await page.goto(`/?burnin=${String(burnin)}`);
+      await expect(page.getByTestId("board-loading")).toBeVisible();
+      const skeleton = await frameBoxes(page, "skeleton");
+      expect(skeleton.columns).toHaveLength(4);
+      expect(skeleton.rail).toHaveLength(2);
+
+      // Then the real board, same position, same viewport.
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+      await mockBoard(page, { agenda: AGENDA });
+      await page.goto(`/?burnin=${String(burnin)}`);
+      await expect(page.getByTestId("board-ready")).toBeVisible();
+      const board = await frameBoxes(page, "board");
+      expect(board.columns).toHaveLength(4);
+
+      expectRectsClose([skeleton.header], [board.header], "header");
+      expectRectsClose(skeleton.columns, board.columns, "column");
+      expectRectsClose(skeleton.rail, board.rail, "rail button");
+      // Column bottom edge: the one the eye follows when the board replaces the skeleton.
+      for (const [index, column] of skeleton.columns.entries()) {
+        const real = board.columns[index];
+        expect(
+          Math.abs(
+            column.y + column.height - ((real?.y ?? 0) + (real?.height ?? 0)),
+          ),
+        ).toBeLessThanOrEqual(2);
+      }
     });
   }
 });

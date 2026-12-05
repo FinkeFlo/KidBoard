@@ -528,7 +528,7 @@ at once.
 2000x1200; the corners are the maximum shift); `burnInStepIndex(now)` = `floor(epoch /
 5 min)`, so every device follows the same deterministic schedule (a full orbit takes 40 min).
 `useBurnInShift()` reads it on the minute clock (`useNow`, no timer of its own).
-`BoardFrame` applies it as a `transform` on an **inner wrapper** (`data-testid=burn-in-shift`),
+`BoardShell` (the frame of `BoardFrame` and of the loading skeleton) applies it as a `transform` on an **inner wrapper** (`data-testid=burn-in-shift`),
 never on `<main>`: `<main>` gives `burn-in` of its gutter back as the wrapper's padding, and
 its bottom strip is `touch + burn-in` tall, so the shifted wrapper stays inside the original
 gutter and above the fullscreen strip (amplitude 0.5 rem < gutter 1.5 rem; unit-tested
@@ -655,9 +655,12 @@ enlargement, like slim, skip that try); 3. only then the latest upcoming events 
 up in a trailing "+N" row at the smallest size, and only when one more tile would not fit
 there. `slim` (2.75rem, title and time in one row) is today's last step, so a whole day
 still fits where dense tiles would have needed "+N". The strip draws up to 8
-grey icons with a check mark, but only whole ones: it measures its icon area
-(`useContentWidth`) and `stripIconsThatFit` keeps as many as fit next to a "+N" that counts
-the rest (never a clipped icon). "+N" shows the summed-up events as
+grey 1.625rem icons (0.375rem gaps) with a check mark and the word "done", but only whole
+ones: it measures its icon area (`useContentWidth`) and `stripIconsThatFit` keeps as many as
+fit next to a "+N" that counts the rest (never a clipped icon). The sizes are chosen so that
+eight past events fit at 1280x800 with slack (T-60b: the icon area is 19.85 rem in German,
+eight icons need 18.9 rem; e2e `doneStrip.spec.ts` asserts every icon whole and at least
+0.5 rem to spare for 6 to 8 events in both locales, and a correct "+N" for 9 and 10). "+N" shows the summed-up events as
 small emoji followed by the count, as plain text (no border or fill, it is not a button).
 A **current event is never hidden or folded**; `MIN_TILES` (1) is the smallest tile count,
 so a tiny column may overflow rather than hide. Strip and "+N" name all their titles for
@@ -799,8 +802,18 @@ icons are at least 1.5rem in the overview and in the week's `week` / `week-dense
 
 * **Loading:** `DayLoading` is a static skeleton with the view's layout: header, the four
   columns (today raised) and the rail in surface tokens, "Der Tag wird geholt ..." in the
-  bottom strip (touch height plus the burn-in room, as in `BoardFrame`, so the columns end
-  where the board's do). No spinner, no animation.
+  bottom strip. No spinner, no animation. It is built on `BoardShell`, the same frame the
+  board uses (gutters, the bottom strip of touch height plus the burn-in room, and the
+  burn-in wrapper at the **same orbit position**, without its transition; every orbit position
+  shifts the board by up to one amplitude, so a skeleton that stays put is off by that much at
+  all of them). The header bars sit in boxes of the header's own line heights (`h-lh` on a
+  `text-display` and a `text-title leading-snug` line), the rail buttons use the board's
+  `gap-gutter`, so header, the four column boxes and both rail buttons match the board
+  within 2px at 1280x800 and 2000x1200 (measured 0 px; e2e `states.spec.ts` compares the raw
+  boxes at the same pinned `?burnin=` for both loads, at five orbit positions). The real
+  header stays 87.75px at 1280x800 with a countdown and three children (measured),
+  so the skeleton's header holds for them too. The status line spans the bottom strip but is
+  `pointer-events-none`, so it never covers the fullscreen control (asserted in e2e).
 * **Empty:** `DayEmpty` ("nothing planned" illustration) inside today's column; the meals
   stay visible. Another overview day without anything planned shows the quiet `DayFree`
   placeholder (a small kite and "Nothing planned").
@@ -876,8 +889,9 @@ headings are `text-tile-compact`, so "Donnerstag" / "Wednesday" stay on one line
 **Space-based layout:** like the overview, the week measures its columns
 (`useContentHeight`) and `fitWeekColumn` takes the first that fits: every event as a tile
 at the column's largest size (finished ones receded); else *all* finished events fold
-into the "done" strip (check mark, up to two grey checked icons as far as they fit whole,
-"+N", accessible name listing every title) and the upcoming tiles shrink step by step
+into the "done" strip (check mark, grey checked icons as far as they fit whole in rows,
+"+N", accessible name listing every title; see "done strip rows" below) and the upcoming
+tiles shrink step by step
 through the column's ladder: the six narrow columns `WEEK_SIZES` `week` (7.5rem) →
 `week-dense` (5.75) → `week-small` (5) → `week-slim` (3.125), today's wider column
 `WEEK_WIDE_SIZES` `week-wide` (4.75) → `week-wide-dense` (4.25) → `week-wide-slim` (3);
@@ -885,7 +899,23 @@ only then the least important upcoming events are summed up in "+N" (their small
 plus the count, plain text, no button look; the accessible label names the titles), and
 only when one more tile of the column's last step would not fit (at 1280x800 a column's
 list is about 21.75rem, 20rem with the weather line). Never a fixed count; `shown +
-folded + summed up` = the day's events. Week tiles are the overview's `EventTile`, the
+folded + summed up` = the day's events.
+
+**Done strip rows (T-60b).** Tiles and "+N" are decided with a one-row strip
+(`SUMMARY_ROW_REM`, 2.25rem), exactly as above; only then the height left over grows the
+strip, one row (`STRIP_EXTRA_ROW_REM`, 2rem) at a time, up to the rows its icons need
+(`stripRowsNeeded`, at most `WEEK_STRIP_ROWS_MAX` = 3), so a mostly empty evening column
+shows its finished events as icons instead of "two and +N", and the strip never costs an
+upcoming tile its slot (`fitWeekColumn` returns `stripRows`; `weekRowsRem` takes the extra
+rows as `stripExtraRows`; a sweep test asserts the same size/visible/past/hidden as with a
+one-row strip and that the taller strip fits the height wherever the tiles do). The column
+measures its list's width and hands the strip its icon area (list width less
+`WEEK_STRIP_LEAD_REM`, the check mark's lead of 1.875rem): the fit and `PastStrip` use that
+one number, so the rows granted are the rows drawn (today's 3fr column holds four icons per
+row at 1280x800, the six narrow ones never have past events). The strip draws explicit
+rows (`h-9`, then `h-8` each, `data-rows`), not a browser wrap, with the "+N" at the end of
+the last row when icons remain; unmeasured it keeps `WEEK_STRIP_UNMEASURED_ICONS` (2) and a
+"+N". The accessible name lists every folded title; drawn + counted = folded. Week tiles are the overview's `EventTile`, the
 emoji always on its light disc: `week` / `week-dense` / `week-small` stacked (disc with
 the child badges in their own grid column beside it, never on top of it; the title, two
 lines broken at spaces for `week`, one truncated line below; then the time-of-day icon

@@ -77,8 +77,30 @@ describe("Board", () => {
     // nothing spinning or pulsing.
     expect(screen.getAllByTestId("skeleton-column")).toHaveLength(4);
     expect(screen.getByRole("main").innerHTML).not.toMatch(/animate-|spin/u);
+    // Nothing on it moves: not even the burn-in shift transitions.
+    expect(screen.getByTestId("burn-in-shift-loading").className).not.toContain(
+      "transition",
+    );
     // No agenda request with a guessed zone while the config is missing.
     expect(fake.count("/api/agenda")).toBe(0);
+  });
+
+  it("wears the board's burn-in position while loading, so the board replaces it without a jump", () => {
+    window.history.replaceState(null, "", "/?burnin=5");
+    try {
+      fake.setReplies("/api/config", "hang");
+      renderDay();
+      // The same orbit position as the board (below) and the same frame, shifted alike.
+      const skeleton = screen.getByTestId("burn-in-shift-loading");
+      expect(skeleton).toHaveAttribute("data-burn-in-x", "-1");
+      expect(skeleton).toHaveAttribute("data-burn-in-y", "1");
+      expect(skeleton.style.transform).toBe(
+        "translate(calc(var(--spacing-burn-in) * -1), calc(var(--spacing-burn-in) * 1))",
+      );
+      expect(screen.getByRole("main")).toContainElement(skeleton);
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 
   it("renders header, four day columns with all-day banner, now line and meals", async () => {

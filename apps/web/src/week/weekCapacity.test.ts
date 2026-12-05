@@ -8,6 +8,12 @@ import {
 } from "../components/EventTile";
 import { COLUMN_GAP_REM, SUMMARY_ROW_REM } from "../day/columnCapacity";
 import {
+  STRIP_EXTRA_ROW_REM,
+  stripHeightRem,
+  stripRowsNeeded,
+  WEEK_STRIP_ROWS_MAX,
+} from "../day/ColumnSummaries";
+import {
   fitWeekColumn,
   WEEK_SIZES,
   WEEK_WIDE_SIZES,
@@ -83,6 +89,7 @@ describe("fitWeekColumn", () => {
       visible: list(3),
       past: [],
       hidden: [],
+      stripRows: 0,
     });
     expect(fitWeekColumn(list(7), null).size).toBe("week-dense");
     expect(fitWeekColumn(list(7), null).hidden).toEqual([]);
@@ -359,5 +366,134 @@ describe("fitWeekColumn with bring lists", () => {
           }
         }
       }
+  });
+});
+
+describe("fitWeekColumn: the done strip grows into free height (T-60b)", () => {
+  // Four icons per row (4 * 1.875 + 3 * 0.375 = 8.625 rem of icon area).
+  const AREA = 8.625;
+
+  it("counts a taller strip in the column's height", () => {
+    const tiles = list(2);
+    const base = weekRowsRem(tiles, "week-wide", 1);
+    expect(weekRowsRem(tiles, "week-wide", 1, [], 2)).toBeCloseTo(
+      base + 2 * STRIP_EXTRA_ROW_REM,
+      6,
+    );
+    // The strip is one list item: the extra rows add no gaps.
+    expect(stripHeightRem(3)).toBe(SUMMARY_ROW_REM + 2 * STRIP_EXTRA_ROW_REM);
+  });
+
+  it("an evening with one upcoming tile and nine finished events gets three rows", () => {
+    const items = today(1, 9);
+    // 21.75 rem: plenty above the strip and one wide tile (2.25 + 0.5 + 4.75 = 7.5 rem).
+    const fit = fitWeekColumn(items, 21.75, [], WEEK_WIDE_SIZES, AREA);
+    expect(fit.size).toBe("week-wide");
+    expect(fit.past).toHaveLength(9);
+    expect(fit.stripRows).toBe(3);
+    expect(stripRowsNeeded(9, AREA, "week")).toBe(3);
+  });
+
+  it("grows only by what the tiles leave over, one whole row at a time", () => {
+    const items = today(2, 9);
+    const base = rows(2, WIDE, 1);
+    // Not all eleven fit as tiles (57.25 rem), so the strip takes the finished nine.
+    expect(rows(11, WIDE)).toBeGreaterThan(base + 3 * STRIP_EXTRA_ROW_REM);
+    const stripRows = (height: number): number =>
+      fitWeekColumn(items, height, [], WEEK_WIDE_SIZES, AREA).stripRows;
+    // No room for an extra row (one 2rem row needs 2rem above the base).
+    expect(stripRows(base + STRIP_EXTRA_ROW_REM - 0.01)).toBe(1);
+    expect(stripRows(base + STRIP_EXTRA_ROW_REM)).toBe(2);
+    expect(stripRows(base + 2 * STRIP_EXTRA_ROW_REM - 0.01)).toBe(2);
+    expect(stripRows(base + 2 * STRIP_EXTRA_ROW_REM)).toBe(3);
+    // Never more than the maximum, however much height is free.
+    expect(stripRows(rows(11, WIDE) - 0.01)).toBe(WEEK_STRIP_ROWS_MAX);
+  });
+
+  it("takes no more rows than its icons need", () => {
+    // Four finished events fit one row of four icons: no second row, however high.
+    expect(
+      fitWeekColumn(today(3, 4), 30, [], WEEK_WIDE_SIZES, AREA).stripRows,
+    ).toBe(1);
+    expect(
+      fitWeekColumn(today(3, 5), 30, [], WEEK_WIDE_SIZES, AREA).stripRows,
+    ).toBe(2);
+  });
+
+  it("stays one row until the width is measured, and has none without a strip", () => {
+    expect(
+      fitWeekColumn(today(3, 9), 30, [], WEEK_WIDE_SIZES, null).stripRows,
+    ).toBe(1);
+    expect(
+      fitWeekColumn(list(3), 100, [], WEEK_WIDE_SIZES, AREA).stripRows,
+    ).toBe(0);
+    // Every event fits as a tile: finished ones stay tiles, no strip at all.
+    expect(
+      fitWeekColumn(today(2, 2), 100, [], WEEK_WIDE_SIZES, AREA),
+    ).toMatchObject({ past: [], stripRows: 0 });
+  });
+
+  it("never costs a tile or the +N its slot: the same fit as with a one-row strip, for every height and mix", () => {
+    let grown = 0;
+    for (const sizes of LADDERS)
+      for (let count = 1; count <= 12; count += 1) {
+        for (let pastCount = 1; pastCount <= count; pastCount += 2) {
+          const items = today(count - pastCount, pastCount);
+          const bring = items.filter((_, index) => index % 2 === 0);
+          for (let height = 0; height <= 40; height += 0.25) {
+            const tall = fitWeekColumn(items, height, bring, sizes, AREA);
+            const flat = fitWeekColumn(items, height, bring, sizes, null);
+            // Tiles, folded events and "+N" are decided as before.
+            expect(tall.size).toBe(flat.size);
+            expect(ids(tall.visible)).toEqual(ids(flat.visible));
+            expect(ids(tall.past)).toEqual(ids(flat.past));
+            expect(ids(tall.hidden)).toEqual(ids(flat.hidden));
+            // Nothing lost.
+            expect(
+              ids([...tall.visible, ...tall.past, ...tall.hidden]).sort(
+                (a, b) => a - b,
+              ),
+            ).toEqual(ids(items));
+            if (tall.past.length === 0) {
+              expect(tall.stripRows).toBe(0);
+              continue;
+            }
+            expect(tall.stripRows).toBeGreaterThanOrEqual(1);
+            if (tall.stripRows > 1) grown += 1;
+            expect(tall.stripRows).toBeLessThanOrEqual(
+              stripRowsNeeded(tall.past.length, AREA, "week"),
+            );
+            // The taller strip fits wherever the one-row column fit.
+            const summaries = 1 + (tall.hidden.length > 0 ? 1 : 0);
+            const flatUsed = weekRowsRem(
+              tall.visible,
+              tall.size,
+              summaries,
+              bring,
+            );
+            const used = weekRowsRem(
+              tall.visible,
+              tall.size,
+              summaries,
+              bring,
+              tall.stripRows - 1,
+            );
+            if (flatUsed <= height + 1e-6) {
+              expect(used).toBeLessThanOrEqual(height + 1e-6);
+            } else {
+              // A column too short even for its tiles: no extra rows on top.
+              expect(tall.stripRows).toBe(1);
+            }
+            // And it takes every row it may: one more would not fit (or is not needed).
+            if (
+              tall.stripRows < stripRowsNeeded(tall.past.length, AREA, "week")
+            ) {
+              expect(used + STRIP_EXTRA_ROW_REM).toBeGreaterThan(height + 1e-6);
+            }
+          }
+        }
+      }
+    // The sweep is not vacuous: strips did grow at some heights.
+    expect(grown).toBeGreaterThan(50);
   });
 });

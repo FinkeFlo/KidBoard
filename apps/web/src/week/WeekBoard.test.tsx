@@ -267,19 +267,57 @@ describe("WeekBoard", () => {
     expect(statuses).toEqual(["current", "upcoming", "upcoming", "upcoming"]);
     const strip = within(today).getByTestId("past-strip");
     expect(strip).toHaveAttribute("data-count", "5");
-    // Names every finished title; draws two checked icons and counts the rest.
+    // Names every finished title; the stubbed 40rem column has room for all five icons
+    // in one row (T-60b), so nothing is counted.
     expect(strip).toHaveAccessibleName(
       "Already over: Event 0, Event 1, Event 2, Event 3, and Event 4",
     );
-    expect(within(strip).getByText("+3")).toHaveAttribute(
-      "aria-hidden",
-      "true",
-    );
+    expect(strip).toHaveAttribute("data-drawn", "5");
+    expect(strip).toHaveAttribute("data-rows", "1");
+    expect(within(strip).queryByTestId("past-strip-more")).toBeNull();
     // Nothing upcoming is hidden while finished events could fold.
     expect(within(today).queryByTestId("column-more")).toBeNull();
     // The strip sits above the tiles.
     const list = within(today).getByTestId("column-events");
     expect(list.firstElementChild).toContainElement(strip);
+  });
+
+  it("grows the done strip into the free height with rows of icons, the +N at the end of the last", () => {
+    // Four wide tiles and a one-row strip take 23.25 rem; 29 rem leaves 5.75 rem, room for
+    // two more strip rows (2rem each). A 8rem column leaves a 6.125rem icon area (the
+    // check mark's lead is 1.875rem): two icons per row, one beside a "+N".
+    stubListHeight(29, 8);
+    const today = renderWeek(hourly("2026-11-22", 9))[0] as HTMLElement;
+    expect(tilesOf(today)).toHaveLength(4);
+    const strip = within(today).getByTestId("past-strip");
+    expect(strip).toHaveAttribute("data-count", "5");
+    expect(strip).toHaveAttribute("data-rows", "3");
+    // Five finished events over three rows of two: all five drawn, no +N.
+    expect(strip).toHaveAttribute("data-drawn", "5");
+    expect(within(strip).getAllByTestId("past-strip-row")).toHaveLength(3);
+    expect(within(strip).queryByTestId("past-strip-more")).toBeNull();
+    expect(strip).toHaveAccessibleName(
+      "Already over: Event 0, Event 1, Event 2, Event 3, and Event 4",
+    );
+  });
+
+  it("keeps the strip to one row when the tiles need the height, and counts what does not fit", () => {
+    // Exactly the four tiles and a one-row strip (23.25 rem), the same narrow column: two
+    // icons per row, one beside the "+N", so one icon is drawn and four counted.
+    stubListHeight(23.25, 8);
+    const today = renderWeek(hourly("2026-11-22", 9))[0] as HTMLElement;
+    expect(tilesOf(today)).toHaveLength(4);
+    const strip = within(today).getByTestId("past-strip");
+    expect(strip).toHaveAttribute("data-rows", "1");
+    expect(strip).toHaveAttribute("data-drawn", "1");
+    expect(within(strip).getByTestId("past-strip-more")).toHaveTextContent(
+      "+4",
+    );
+    // drawn + counted === folded; the name lists every title.
+    expect(strip).toHaveAttribute("data-count", "5");
+    expect(strip).toHaveAccessibleName(
+      "Already over: Event 0, Event 1, Event 2, Event 3, and Event 4",
+    );
   });
 
   it("keeps a busy today whole and titled when the strip and six slim tiles fit (no +N above free space)", () => {

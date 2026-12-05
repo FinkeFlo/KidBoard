@@ -1,6 +1,7 @@
 import type { Child } from "@kidboard/shared";
 import { useTranslation } from "react-i18next";
 
+import { BoardShell } from "../board/BoardShell";
 import { resolveChildTint } from "../components/childTint";
 import { Emoji } from "../components/Emoji";
 import { ErrorCard } from "../components/ErrorCard";
@@ -44,46 +45,68 @@ function SkeletonColumn({
  * Calm skeleton while nothing is known yet: the overview's header, four columns (today
  * raised and widest) and the rail, in surface tokens, plus "Der Tag wird geholt …" with
  * a sun in the bottom strip. No spinner and no animation at all (nothing moves, so it is
- * calm and reduced motion has nothing to reduce). Same frame paddings as `BoardFrame`
- * (its bottom strip is the touch height plus the burn-in room), so the board replaces it
- * without a jump.
+ * calm and reduced motion has nothing to reduce). It is built on the board's own frame
+ * ({@link BoardShell}: same gutters, bottom strip and burn-in position), its header
+ * bars take the header's type tokens (one line of `text-display`, one of `text-title`)
+ * and the rail the same gap, so the board replaces it without a jump: within 2px at
+ * every burn-in position (e2e `states.spec`).
  */
 export function DayLoading(): React.JSX.Element {
   const { t } = useTranslation();
   return (
-    <main
-      aria-busy="true"
-      data-testid="board-loading"
-      className="bg-surface text-text p-gutter flex h-full flex-col pb-0"
+    <BoardShell
+      loading
+      bottom={
+        <p
+          role="status"
+          className="h-touch inset-x-gutter text-title text-text-muted pointer-events-none fixed bottom-0 flex items-center justify-center gap-3"
+        >
+          <Emoji emoji="☀️" className="text-heading" />
+          {t("day.loading")}
+        </p>
+      }
     >
-      <div aria-hidden="true" className="gap-gutter flex min-h-0 flex-1">
-        <div className="gap-gutter flex min-w-0 flex-1 flex-col">
-          <div className="gap-gutter flex h-20 shrink-0 items-center justify-between">
-            <div className="bg-surface-sunken rounded-column h-14 w-1/4" />
-            <div className="bg-surface-sunken rounded-pill h-12 w-1/4" />
+      <div
+        aria-hidden="true"
+        className="gap-gutter flex min-w-0 flex-1 flex-col"
+      >
+        <div
+          data-testid="skeleton-header"
+          className="gap-gutter flex shrink-0 items-center justify-between"
+        >
+          {/* The two bars sit in boxes of the header's own line heights (`1lh`). */}
+          <div className="w-1/4 shrink-0">
+            <div className="text-display flex h-lh items-center">
+              <div className="bg-surface-sunken rounded-column h-3/4 w-full" />
+            </div>
+            <div className="text-title flex h-lh items-center leading-snug">
+              <div className="bg-surface-sunken rounded-chip h-1/2 w-2/3" />
+            </div>
           </div>
-          <div
-            data-testid="skeleton-columns"
-            className="gap-gutter grid min-h-0 flex-1 grid-cols-[2fr_1fr_1fr_1fr] grid-rows-[minmax(0,1fr)]"
-          >
-            {SKELETON_TILES.map((tiles, index) => (
-              <SkeletonColumn key={index} tiles={tiles} today={index === 0} />
-            ))}
-          </div>
+          <div className="bg-surface-sunken rounded-pill h-12 w-1/4" />
         </div>
-        <div className="w-nav flex shrink-0 flex-col gap-3">
-          <div className="bg-surface-sunken rounded-nav h-30" />
-          <div className="bg-surface-sunken rounded-nav h-30" />
+        <div
+          data-testid="skeleton-columns"
+          className="gap-gutter grid min-h-0 flex-1 grid-cols-[2fr_1fr_1fr_1fr] grid-rows-[minmax(0,1fr)]"
+        >
+          {SKELETON_TILES.map((tiles, index) => (
+            <SkeletonColumn key={index} tiles={tiles} today={index === 0} />
+          ))}
         </div>
       </div>
-      <p
-        role="status"
-        className="h-touch mt-burn-in text-title text-text-muted flex shrink-0 items-center justify-center gap-3"
+      <div
+        aria-hidden="true"
+        className="w-nav gap-gutter flex shrink-0 flex-col"
       >
-        <Emoji emoji="☀️" className="text-heading" />
-        {t("day.loading")}
-      </p>
-    </main>
+        {[0, 1].map((index) => (
+          <div
+            key={index}
+            data-testid="skeleton-rail-button"
+            className="bg-surface-sunken rounded-nav h-30"
+          />
+        ))}
+      </div>
+    </BoardShell>
   );
 }
 

@@ -9,9 +9,11 @@ import { childrenOf, EventTile, showsBring } from "../components/EventTile";
 import {
   MoreLater,
   PastStrip,
-  WEEK_STRIP_ICONS_MAX,
+  WEEK_STRIP_LEAD_REM,
+  WEEK_STRIP_UNMEASURED_ICONS,
 } from "../day/ColumnSummaries";
 import { useContentHeight } from "../day/useContentHeight";
+import { useContentWidth } from "../day/useContentWidth";
 import {
   type FormatContext,
   formatDayMonthShort,
@@ -54,6 +56,11 @@ function WeekColumn({
   const headingId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const measured = useContentHeight(listRef);
+  // The strip's icon area is the list's width less the check mark's lead: the fit and the
+  // strip use this one number, so the rows the fit grants are the rows the strip draws.
+  const listWidth = useContentWidth(listRef);
+  const stripArea =
+    listWidth === null ? null : Math.max(0, listWidth - WEEK_STRIP_LEAD_REM);
   const fit = fitWeekColumn(
     day.events,
     measured === null ? null : measured.height / measured.rem,
@@ -61,6 +68,7 @@ function WeekColumn({
     day.events.filter((item) => showsBring(item.event, item.status)),
     // Today's column is wider: the emoji beside the text, two-line titles.
     day.isToday ? WEEK_WIDE_SIZES : WEEK_SIZES,
+    stripArea,
   );
   const shown = chronological(fit.visible);
   // The strip lists the finished events oldest first.
@@ -182,8 +190,20 @@ function WeekColumn({
             <PastStrip
               variant="week"
               items={past}
-              icons={past.slice(0, WEEK_STRIP_ICONS_MAX)}
-              hidden={Math.max(0, past.length - WEEK_STRIP_ICONS_MAX)}
+              // Every icon is a candidate once the width is known (the rows the fit
+              // granted and the width decide); until then a conservative two.
+              icons={
+                stripArea === null
+                  ? past.slice(0, WEEK_STRIP_UNMEASURED_ICONS)
+                  : past
+              }
+              hidden={
+                stripArea === null
+                  ? Math.max(0, past.length - WEEK_STRIP_UNMEASURED_ICONS)
+                  : 0
+              }
+              rows={fit.stripRows}
+              areaRem={stripArea}
             />
           </li>
         )}

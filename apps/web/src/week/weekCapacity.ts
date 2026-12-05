@@ -5,6 +5,7 @@ import {
   tileHeightRem,
 } from "../day/columnCapacity";
 import { DENSE_FROM } from "../day/columnLayout";
+import { STRIP_EXTRA_ROW_REM, stripRowsNeeded } from "../day/ColumnSummaries";
 
 /** Tile sizes of a narrow week column, largest first: the steps it shrinks through. */
 export const WEEK_SIZES: readonly TileSize[] = [
@@ -35,18 +36,27 @@ export interface WeekFit<T> {
   past: T[];
   /** Upcoming items without a tile: they are summed up in a "+N" row. */
   hidden: T[];
+  /**
+   * Rows of the "done" strip: 0 without one, else one plus as many extra rows
+   * ({@link STRIP_EXTRA_ROW_REM} each) as the height left over by the tiles allows,
+   * up to what its icons need. Never takes height a tile or the "+N" row needs.
+   */
+  stripRows: number;
 }
 
 /**
  * Height in rem of a week column showing `tiles` at `size` plus `summaries` summary rows
  * ("done" strip, "+N"), with the gaps between the rows; tiles in `bring` (those showing
- * a bring list) are counted with their chip row.
+ * a bring list) are counted with their chip row. A "done" strip of more than one row
+ * counts `stripExtraRows` further rows of {@link STRIP_EXTRA_ROW_REM} (it is one list
+ * item, so no further gaps); only meaningful with the strip among the `summaries`.
  */
 export function weekRowsRem<T>(
   tiles: readonly T[],
   size: TileSize,
   summaries: number,
   bring: readonly T[] = [],
+  stripExtraRows = 0,
 ): number {
   const rows = tiles.length + summaries;
   if (rows === 0) return 0;
@@ -54,7 +64,12 @@ export function weekRowsRem<T>(
     (sum, item) => sum + tileHeightRem(size, false, bring.includes(item)),
     0,
   );
-  return tileRem + summaries * SUMMARY_ROW_REM + (rows - 1) * COLUMN_GAP_REM;
+  return (
+    tileRem +
+    summaries * SUMMARY_ROW_REM +
+    Math.max(0, stripExtraRows) * STRIP_EXTRA_ROW_REM +
+    (rows - 1) * COLUMN_GAP_REM
+  );
 }
 
 /**
@@ -62,8 +77,9 @@ export function weekRowsRem<T>(
  * `null` until measured: show everything). `items` come most important first; `bring`
  * are the ones whose tile shows a bring list (taller by its chip row); `sizes` is the
  * column's ladder ({@link WEEK_SIZES}, or {@link WEEK_WIDE_SIZES} for today's wider
- * column). The same steps as the overview's columns (`fitColumn`), taking the first that
- * fits:
+ * column); `stripAreaRem` is the width of the "done" strip's icon area (`null`: not
+ * measured, then the strip stays one row). The same steps as the overview's columns
+ * (`fitColumn`), taking the first that fits:
  *
  * 1. every event as a tile at the normal size (past ones receded);
  * 2. otherwise *all* past events fold into the "done" strip (so a finished event never
@@ -75,6 +91,12 @@ export function weekRowsRem<T>(
  * 3. only then the least important upcoming events are summed up in "+N", at the
  *    smallest size, with the largest number of tiles that still leaves room for it.
  *
+ * Tiles and "+N" are decided with a one-row strip. Only then the height still left over
+ * grows the strip: one more row ({@link STRIP_EXTRA_ROW_REM}) at a time, up to the rows
+ * its icons need (`stripRowsNeeded`), so a mostly empty evening column shows its finished
+ * events as icons instead of "two and +N", and the strip never costs a tile its slot
+ * (`stripRows` of the result, counted by {@link weekRowsRem}).
+ *
  * A "+N" appears only when one more tile at the smallest size would not fit, never
  * because of a fixed count. Nothing
  * is lost: `visible + past + hidden` are the items. A column too short for even one tile
@@ -85,6 +107,7 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
   heightRem: number | null,
   bring: readonly T[] = [],
   sizes: readonly TileSize[] = WEEK_SIZES,
+  stripAreaRem: number | null = null,
 ): WeekFit<T> {
   const largest = sizes[0] ?? "week";
   const smallest = sizes[sizes.length - 1] ?? "week-slim";
@@ -96,20 +119,45 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
       visible: [...items],
       past: [],
       hidden: [],
+      stripRows: 0,
     };
   }
   const available = heightRem + 1e-6;
   // 1. Everything as tiles at the normal size.
   if (weekRowsRem(items, largest, 0, bring) <= available) {
-    return { size: largest, visible: [...items], past: [], hidden: [] };
+    return {
+      size: largest,
+      visible: [...items],
+      past: [],
+      hidden: [],
+      stripRows: 0,
+    };
   }
   // 2. All past events fold into the strip; the upcoming ones shrink step by step.
   const past = items.filter((item) => item.status === "past");
   const upcoming = items.filter((item) => item.status !== "past");
   const strip = past.length > 0 ? 1 : 0;
+  // The strip grows into what the tiles of `size` leave over, up to what its icons need.
+  const stripRows = (
+    tiles: readonly T[],
+    size: TileSize,
+    summaries: number,
+  ): number => {
+    if (strip === 0) return 0;
+    const spare = available - weekRowsRem(tiles, size, summaries, bring);
+    const extra = Math.floor(Math.max(0, spare) / STRIP_EXTRA_ROW_REM);
+    const wanted = stripRowsNeeded(past.length, stripAreaRem, "week") - 1;
+    return 1 + Math.min(extra, wanted);
+  };
   for (const size of sizes) {
     if (weekRowsRem(upcoming, size, strip, bring) <= available) {
-      return { size, visible: upcoming, past, hidden: [] };
+      return {
+        size,
+        visible: upcoming,
+        past,
+        hidden: [],
+        stripRows: stripRows(upcoming, size, strip),
+      };
     }
   }
   // 3. Sum up the least important upcoming events, keeping room for the "+N" row.
@@ -120,10 +168,12 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
       available
   )
     tiles -= 1;
+  const shown = upcoming.slice(0, tiles);
   return {
     size: smallest,
-    visible: upcoming.slice(0, tiles),
+    visible: shown,
     past,
     hidden: upcoming.slice(tiles),
+    stripRows: stripRows(shown, smallest, strip + 1),
   };
 }
