@@ -69,6 +69,7 @@ One row per completed task. Escalations to Opus are logged with their reason.
 | 2026-11-26 | T-54 Simplification web/shared (PR #11) | Opus (general-purpose agent, worktree) | Opus (general-purpose agent, worktree) | 1 | PASS round 1; `buildDayModel` returns one event list; tile size table with a base row; `useContentBox`; `dates.ts` on `wallTime.ts`; dead code removed; the reviewer compared old vs new over ~5.7M cases (per the review report, not on the PR); Context7 reachable |
 | 2026-11-26 | T-55 Shared entry rules (PR #10) | Opus (general-purpose agent, worktree) | Opus (general-purpose agent, worktree) | 1 | PASS round 1; update/exception/override/import rules in `packages/shared/src/editor/entryRules.ts`, used by `EntryStore` and the fake editor; shared worker `testApp()` and web `fakeBoardWrapper()`; planned test trimming dropped (hypothesis did not hold); Context7 reachable (not on the PR) |
 | 2026-11-26 | T-57 Review follow-ups after the merges | Opus (general-purpose agent, worktree) | Opus (general-purpose agent, worktree) | 2 | Review round 1 CHANGES_REQUESTED (milestone number clash with the M12 setup idea, T-58 placement, T-42 annotation, risk labels and escalation rows), fixed in round 2; plan M13 + progress rows; CONFIG/DEPLOY EN + DE lockout and `?key=` wording; explicit tile size table test instead of the snapshot (mutation-checked); fall-back night band-order test; `Board.test.tsx` on `fakeBoardWrapper()` |
+| 2026-12-05 | T-59 Shorter parent PIN and a one-minute re-entry | Opus (earlier session, uncommitted working tree) | Opus (reviewer-opus) | 1 | PASS round 1; PIN 4–12 digits, under 6 digits / repeated digit / run = weak (editor stays on, one config warning per isolate without the PIN); `weakPin: true` only in the unlock 200 body; calm notice-token hint DE + EN; 60 s re-entry after the parent's own close, memory only, forgotten on idle lock, hidden tab, editor off/token wipe, session end and 403 `parent_locked` (`sessionRejection.ts`); ADR-0017, ADR-0013 amended, docs EN + DE. Nits left: e2e could assert the PIN pad after 61 s, rejected-token set never pruned, README lock sentence wording. Local e2e: 316 passed, 4 known `dayDensity.spec.ts:208` failures (see T-56). Orchestrator: ESLint/Prettier now ignore `.claude/worktrees/` (ESLint ran out of memory on agent worktrees), separate commit. Context7 reachable |
 
 ## Escalations
 
@@ -105,6 +106,7 @@ One row per completed task. Escalations to Opus are logged with their reason.
 | 2026-11-26 | T-53 | Sonnet → Opus | Run on Opus by orchestrator choice (docs, low risk) |
 | 2026-11-26 | T-54 | Sonnet → Opus | High-risk task (time zones/DST: `dates.ts` on `wallTime.ts`, band ordering) |
 | 2026-11-26 | T-55 | Sonnet → Opus | High-risk task (entry store rules, data integrity) |
+| 2026-12-05 | T-59 | Sonnet → Opus | High-risk task (security: PIN rules, parent session re-entry) |
 
 ## Milestone reviews
 

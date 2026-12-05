@@ -1013,7 +1013,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
   Plan and progress entries for T-50–T-55; CONFIG/DEPLOY EN + DE describe the real lockout
   and `?key=` rules; the tile size snapshot replaced by an explicit table test; a fall-back
   night band-order test for `buildDayModel`; `Board.test.tsx` uses `fakeBoardWrapper()`.
-- [ ] **T-59 Shorter parent PIN and a one-minute re-entry** (risk: **high** → Opus, deps: M11, T-50, T-51)
+- [x] **T-59 Shorter parent PIN and a one-minute re-entry** (risk: **high** → Opus, deps: M11, T-50, T-51)
   Goal: a parent who just typed the PIN is not asked again a moment later, and a family may
   use a 4-digit PIN (also an easy one such as `1234`), with a clear warning that it is easy
   to guess.
