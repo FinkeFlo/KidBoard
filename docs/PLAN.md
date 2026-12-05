@@ -970,7 +970,7 @@ and re-checked by Sonnet until no blocking findings; CI green.
   ranking for leftover slots, 🌞 vs ☀️ glanceability, faint emoji on light tints, skeleton → board
   header jump, all states at both sizes light/night with 3 children and 1–12 events.
 
-- [ ] **T-28 Release readiness & v1.0.0** (risk: **high** → Opus, deps: T-27a, M9, M10, M11, T-56, T-59; last task before the release)
+- [ ] **T-28 Release readiness & v1.0.0** (risk: **high** → Opus, deps: T-27a, M9, M10, M11, T-56, T-59, T-60; last task before the release)
   Acceptance: full review by `reviewer-opus`; gitleaks over full history clean;
   `pnpm audit --prod` without high/critical; release-please release `v1.0.0` published;
   branch-protection settings documented/applied; `CLAUDE.md` switched to PR workflow;
@@ -979,7 +979,7 @@ and re-checked by Sonnet until no blocking findings; CI green.
 
 ## M13 – Review follow-ups
 
-Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28). T-59 is a maintainer request on the parent lock (before T-28).
+Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28). T-59 is a maintainer request on the parent lock (before T-28). T-60 collects the issue #5 week-view polish (before T-28).
 
 - [x] **T-50 Worker security** (risk: **high** → Opus, deps: M11)
   Wrong PINs count since the last right PIN (every 5th locks, 15 min doubling to 2 h), every
@@ -1044,6 +1044,52 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
      amended; CONFIG, DEPLOY, README (EN + DE), `.dev.vars.example` and the deploy-button
      variable description say 4 to 12 digits and explain the warning.
 
+- [ ] **T-60 Week view: polish today's column and the issue #5 follow-ups** (risk: **high** → Opus for 60a, medium for 60b/60c, deps: T-27a, T-35, T-36)
+  Goal: the minor UI/UX follow-ups collected in GitHub issue #5 (M10 and T-27a test rounds),
+  worked in three sequential batches that share `EventTile`, `eventTileSizes` and the capacity
+  maths (so never in parallel), each with its own builder/reviewer round and commit.
+  Supersedes two earlier wording choices: T-27a's "time-of-day badge on the emoji corner" in
+  `week-small`/`week-slim` and T-36.3's "bring chips on narrow tiles 28px (week-slim 24px)".
+  Common rules: tokens only, i18n DE + EN, WCAG AA, `prefers-reduced-motion`, no 🌙 (merge
+  rule 1), nothing hidden silently (rule 2); every fixed tile height change updates
+  `TILE_HEIGHT_REM`, `BRING_EXTRA_REM` and the table/sweep tests together; every row of the
+  week density e2e fits 1280×800 and 2000×1200 in both locales without overflow.
+  - **T-60a Today's column and tiles** (risk: **high** → Opus; tile capacity layout)
+    1. Today's week column is wider than the other six (a larger share like the overview's
+       today column; measured, so the six others still show a title and "10:30 PM" /
+       "Ganztägig" at 1280×800 in both locales); titles in today's column show two lines
+       where the height has room (no "Lunch wi…" at 2000×1200 with a normal day), a cut
+       title still ends in an ellipsis.
+    2. The time-of-day icon sits beside the time in `week-small` and `week-slim`, not on the
+       emoji corner (as in the other sizes); the time row still fits "10:30 PM" and the all-day
+       icon.
+    3. Pale emoji (🦷 on light blue, 🥛) in week tiles get the light disc (or an equivalent
+       contrast treatment) and keep clear of the tile's top edge, also with a bring chip row.
+    4. A three-child all-day tile at `week-slim` no longer overflows its row (with and without
+       a bring list); the week density e2e uses a three-child all-day event.
+    5. Bring chips are larger where space allows (today's wider column and the sizes that have
+       room: at least 28px at 1280×800, `week-slim` 24px only where the tile is as narrow
+       as the other columns); `TILE_CHIP_SIZE`/`BRING_EXTRA_REM` and tests updated.
+  - **T-60b Done strip, overview slack and skeleton** (risk: medium)
+    1. The week's "done" strip in the evening shows more icons (and/or wraps) when the
+       column has free height; the accessible name still lists every folded title and the
+       fit counts a taller strip, nothing lost.
+    2. The overview's "done" strip at 1280×800 keeps slack for an 8th past event (it folds
+       into "+N" without the column touching its limit); e2e with 8 past events.
+    3. `DayLoading` matches the real board within 2px (column bottom, rail buttons) at both
+       tablet sizes; an e2e measures skeleton and board boxes.
+  - **T-60c Non-reader 🎒 cues** (risk: medium)
+    1. The overview's 🎒 area gets a cue for the day that needs no reading and does not use
+       🌙 (moons count sleeps); original artwork or an existing emoji, tested "🎒 used for
+       the bag only" stays true.
+    2. The week view shows an evening 🎒 cue on today's column (tomorrow's bring list per
+       child), from the same `buildBringReminder`, outside the measured tile list so the
+       capacity accounts for it; labelled region with every child and icon in its name.
+  Acceptance (all batches): ARCHITECTURE sections for the week view, the 🎒 area and the
+  skeleton updated; docs/screenshots regenerated where the generated pictures change; issue
+  #5 checkboxes ticked and the issue closed with a summary comment; items deliberately
+  skipped are named with a reason in `docs/PROGRESS.md`.
+
 - [ ] **T-58 Prebuilt release package for deploys without Git** (risk: medium, deps: T-28)
   Goal: attach a ready-built bundle (worker + assets) to each GitHub release, so a parent can
   deploy with one command and no build on their machine.
@@ -1066,6 +1112,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
 
 | Date | Change | Reason |
 |---|---|---|
+| 2026-12-05 | New T-60 in M13 (before T-28), three batches 60a–60c: the minor week-view/tile/skeleton/🎒-cue follow-ups of issue #5; supersedes T-27a's time-of-day badge on the emoji corner in `week-small`/`week-slim` and T-36.3's chip sizes (28px, week-slim 24px) | Issue #5 collects the polish items of the M10 and T-27a UI/UX test rounds; no plan task existed for it |
 | 2026-11-22 | Initial plan | Phase 0 |
 | 2026-11-26 | Weather task renumbered T-50 → T-56 (T-50–T-55 are taken by the open follow-up PRs #7–#11). New T-56 (after M9, before T-28): weather place, unit and on/off in the parent editor, stored in D1 `kb_meta` over the config default; ADR-0016; T-28 also depends on T-56 | Maintainer: weather "missing" because the config had no `weather` block; parents should not have to edit JSON for it |
 | 2026-11-23 | M9 after the milestone review and the UI/UX click test: T-47.4 snow ❄️; T-47.5 new clothing thresholds, rain/snow boots, two drawn pictograms (warm hat, sweater), priority order; T-49.2 evening lead with tomorrow's weather, 🌡️ chip, one-line fit, short dates; T-49.3 week weather row above the weekday; forecast via `timeformat=unixtime` (ADR-0015) | Click test (Haiku/Sonnet/Opus): tomorrow's rain clothes next to today's sun, no hat/sweater, boots and sunscreen in summer storms; review: Open-Meteo ignores DST inside the range |
