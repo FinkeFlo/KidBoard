@@ -86,7 +86,7 @@ const ExportedEntrySchema = z.strictObject({
   overrides: z
     .record(DateKeySchema, z.unknown())
     .refine((o) => Object.keys(o).length <= MAX_ENTRY_EXCEPTIONS, {
-      message: `At most ${String(MAX_ENTRY_EXCEPTIONS)} overrides per entry`,
+      error: `At most ${String(MAX_ENTRY_EXCEPTIONS)} overrides per entry`,
     })
     .default({}),
   createdAt: DateTimeStringSchema,

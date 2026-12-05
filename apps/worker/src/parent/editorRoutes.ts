@@ -74,7 +74,7 @@ const ScopeQuerySchema = z
   })
   .refine((q) => q.scope === "series" || q.date !== undefined, {
     path: ["date"],
-    message: "scope=one needs a date",
+    error: "scope=one needs a date",
   });
 
 const DeleteQuerySchema = z.object({

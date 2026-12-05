@@ -45,7 +45,7 @@ export function isValidTimeZone(timeZone: string): boolean {
 
 /** IANA time zone name such as `Europe/Berlin`. */
 export const TimeZoneSchema = z.string().refine(isValidTimeZone, {
-  message: "Expected a valid IANA time zone, e.g. Europe/Berlin",
+  error: "Expected a valid IANA time zone, e.g. Europe/Berlin",
 });
 
 // emoji-regex v11 emits a non-`u` pattern (surrogate pairs); keep flags empty.
@@ -81,4 +81,4 @@ export function isSingleEmoji(value: string): boolean {
 /** A single emoji (one grapheme cluster, ZWJ sequences and flags allowed). */
 export const EmojiSchema = z
   .string()
-  .refine(isSingleEmoji, { message: "Expected a single emoji" });
+  .refine(isSingleEmoji, { error: "Expected a single emoji" });

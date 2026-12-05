@@ -224,7 +224,7 @@ export const EditorImportResponseSchema = z
   })
   .refine((r) => r.created + r.updated === r.imported, {
     path: ["imported"],
-    message: "imported must equal created + updated",
+    error: "imported must equal created + updated",
   });
 export type EditorImportResponse = z.output<typeof EditorImportResponseSchema>;
 

@@ -33,7 +33,7 @@ export const EditorTitleSchema = z
   .string()
   .trim()
   .refine((value) => !CONTROL_OR_LINE_BREAK.test(value), {
-    message: "Title must be one line of plain text",
+    error: "Title must be one line of plain text",
   })
   .transform((value) => value.replace(/\s+/gu, " "))
   .pipe(z.string().min(1).max(EDITOR_TITLE_MAX));
@@ -48,7 +48,7 @@ export const WeeklyRepeatSchema = z.strictObject({
       .min(1)
       .max(7)
       .refine((days) => new Set(days).size === days.length, {
-        message: "Weekdays must be unique",
+        error: "Weekdays must be unique",
       }),
     interval: z.union([z.literal(1), z.literal(2)]).default(1),
     /** Last day of the series (inclusive, `YYYY-MM-DD` in the configured zone). */
@@ -75,7 +75,7 @@ const BringSchema = z
     (icons) =>
       new Set(icons.map((icon) => icon.replace(VS16, ""))).size ===
       icons.length,
-    { message: "Bring icons must be unique" },
+    { error: "Bring icons must be unique" },
   );
 
 const baseShape = {

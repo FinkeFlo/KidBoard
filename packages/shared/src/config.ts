@@ -59,7 +59,7 @@ const BandsSchema = z
       (minutesOfTime(b.morningStart) < minutesOfTime(b.middayStart) &&
         minutesOfTime(b.middayStart) < minutesOfTime(b.eveningStart)),
     {
-      message:
+      error:
         "Bands must be strictly ascending: morningStart < middayStart < eveningStart",
     },
   );
@@ -73,7 +73,7 @@ const NightModeSchema = z
     start: TimeOfDaySchema.default(DEFAULT_NIGHT_MODE.start),
     end: TimeOfDaySchema.default(DEFAULT_NIGHT_MODE.end),
   })
-  .refine((n) => n.start !== n.end, { message: "start and end must differ" });
+  .refine((n) => n.start !== n.end, { error: "start and end must differ" });
 
 export const DEFAULT_COUNTDOWN_EMOJIS = [
   "🎂",

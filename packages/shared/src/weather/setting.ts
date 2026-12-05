@@ -35,7 +35,7 @@ export const WeatherPlaceSchema = z
   .min(1)
   .max(WEATHER_PLACE_MAX)
   .refine((place) => !hasControlCharacter(place), {
-    message: "place must not contain control characters",
+    error: "place must not contain control characters",
   });
 
 /** ISO 3166-1 alpha-2 code in capitals, e.g. `DE`. */
