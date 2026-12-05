@@ -34,10 +34,13 @@ export const TILE_HEIGHT_REM: Record<TileSize, number> = {
   slim: 2.75,
   compact: 4.75,
   "compact-dense": 3.75,
-  week: 7.25,
-  "week-dense": 5.25,
-  "week-small": 4.75,
-  "week-slim": 3,
+  week: 7.5,
+  "week-dense": 5.75,
+  "week-small": 5,
+  "week-slim": 3.125,
+  "week-wide": 4.75,
+  "week-wide-dense": 4.25,
+  "week-wide-slim": 3,
 };
 
 /**
@@ -55,18 +58,21 @@ export const PROMINENT_EXTRA_REM: Record<TileSize, number> = {
   "week-dense": 0,
   "week-small": 0,
   "week-slim": 0,
+  "week-wide": 0,
+  "week-wide-dense": 0,
+  "week-wide-slim": 0,
 };
 
 /**
  * Extra height in rem of a tile that shows a bring list in a chip row of its own (ADR-0010):
- * the narrow tiles of the other overview days and the week, whose time row has no room
- * for chips. The row holds 28px chips (`large`, plus the badges at its end where the
+ * the narrow tiles of the other overview days and every week tile, whose time row has no
+ * room for chips. The row holds 28px chips (`large`, plus the badges at its end where the
  * picture sits beside the text) below the picture and the text, and the tile gets a
  * little vertical padding, so its title keeps clear of the edge: each value is the
- * measured content (title lines, time row, chip row, gaps, padding) minus the plain
- * tile's height, rounded up. 0: the chips sit in the time row (today's column, which is
- * about twice as wide), and the tile keeps its height. Past tiles show no chips and never
- * grow.
+ * measured content (disc, title lines, time row, chip row, gaps, padding) minus the plain
+ * tile's height, rounded up. 0: the chips sit in the time row (today's overview column,
+ * which is about twice as wide), and the tile keeps its height. Past tiles show no chips
+ * and never grow.
  */
 export const BRING_EXTRA_REM: Record<TileSize, number> = {
   large: 0,
@@ -77,15 +83,22 @@ export const BRING_EXTRA_REM: Record<TileSize, number> = {
   compact: 2,
   // 0.625 padding + one title line 1.37 + time row 1.5 + 0.125 gap + chips 1.75.
   "compact-dense": 1.625,
-  // 0.5 padding + emoji 2.5 + two title lines 2.5 + time row 1.5 + 3 gaps + chips 1.75.
+  // 0.5 padding + disc 2.75 + two title lines 2.5 + time row 1.5 + 3 gaps + chips 1.75.
   week: 1.875,
-  // 0.5 padding + emoji 2 + title 1.09 + time row 1.5 + 3 gaps + chips 1.75.
-  "week-dense": 2,
-  // 0.5 padding + emoji 1.75 + title 1.09 + time row 1.13 + 3 gaps + chips 1.75.
+  // 0.5 padding + disc 2.25 + title 1.09 + time row 1.5 + 3 gaps + chips 1.75.
+  "week-dense": 1.75,
+  // 0.5 padding + disc 2 + title 1.09 + time row 1.125 + 3 gaps + chips 1.75.
   "week-small": 1.875,
-  // 0.5 padding + title 1.09 and time 1 beside the emoji + 0.125 gap + chips 1.5 (24px:
-  // the narrowest tile and the last step before "+N", see TILE_CHIP_SIZE).
-  "week-slim": 1.25,
+  // 0.5 padding + disc row 1.625 + time row 1 + 0.125 gap + chips 1.5 (24px: the
+  // narrow columns' last step before "+N", see TILE_CHIP_SIZE).
+  "week-slim": 1.625,
+  // Today's wider column: as `compact`.
+  "week-wide": 2,
+  // 0.625 padding + two title lines 2.5 + time row 1.125 + 0.125 gap + chips 1.75.
+  "week-wide-dense": 1.875,
+  // 0.625 padding + disc 2.25 (title 1.09 + time row 1.125 beside it) + 0.125 gap +
+  // chips 1.75.
+  "week-wide-slim": 1.75,
 };
 
 /**
@@ -100,8 +113,9 @@ export function showsBring(
 }
 
 /**
- * Bring chip size per tile size: `regular` (24px) in today's time row, `large` (28px) in
- * the chip row of its own of the narrow tiles.
+ * Bring chip size per tile size: `regular` (24px) in today's overview time row, `large`
+ * (28px) in the chip row of its own of the narrow tiles and of every tile in today's
+ * wider week column.
  */
 export const TILE_CHIP_SIZE: Record<TileSize, ChipSize> = {
   large: "regular",
@@ -113,10 +127,13 @@ export const TILE_CHIP_SIZE: Record<TileSize, ChipSize> = {
   week: "large",
   "week-dense": "large",
   "week-small": "large",
-  // The last week step before "+N", about 7.7rem wide at 1280: 28px chips would cost a
-  // whole tile on a school day (5 tiles with chips) and leave room for only two chips
-  // beside the badges, so it keeps 24px (up from 20px).
+  // The narrow columns' last step before "+N", about 7.07rem wide at 1280: 28px chips
+  // would cost a whole tile on a school day (5 tiles with chips) and leave room for only
+  // two chips beside the badges, so it keeps 24px. Today's wider column has the room.
   "week-slim": "regular",
+  "week-wide": "large",
+  "week-wide-dense": "large",
+  "week-wide-slim": "large",
 };
 
 /** Overlay that carries the tile edge on top of the tile's content. */
@@ -247,11 +264,11 @@ export interface EventTileProps {
  * The fill is the child's tint (one child, with an edge), or neutral with a colour stripe
  * per child on the start edge (two and more) or plain neutral (none). The accessible name
  * says title, time, children and state ("Ballett, 15:30, Für Mia"); emoji and badges are
- * decorative. A bring list (ADR-0010) shows as emoji chips: in today's column at the end
- * of the time row (slim: of the one row), elsewhere in a row of their own below the time
- * (the tile is {@link BRING_EXTRA_REM} taller, with a little vertical padding; where the
- * picture sits beside the text the row spans the tile and ends with the badges, so the
- * title keeps the whole width); only whole chips plus "+N". The chips are
+ * decorative. A bring list (ADR-0010) shows as emoji chips: in today's overview column at
+ * the end of the time row (slim: of the one row), elsewhere in a row of their own below
+ * the time (the tile is {@link BRING_EXTRA_REM} taller, with a little vertical padding;
+ * where the picture sits beside the text the row spans the tile and ends with the
+ * badges, so the title keeps the whole width); only whole chips plus "+N". The chips are
  * decorative; the tile's accessible description lists every icon ("Bring along: 👟 🩱").
  * Past tiles show no chips. Not interactive.
  */
@@ -271,8 +288,18 @@ export function EventTile({
   const tint = resolveTileTint(kids);
   const big = prominent && PROMINENT_EXTRA_REM[size] > 0;
   const sizes = tileClasses(size, big);
-  // Shared tiles: the disc moves off the start-edge stripes.
-  const stripeRoom = tint.stripes.length > 0 ? "ms-2.5" : "";
+  // Shared tiles: a disc at the start edge moves off the stripes (the stacked week tiles
+  // centre it, the slimmest week tile has its own room).
+  const stripeRoom =
+    tint.stripes.length === 0
+      ? ""
+      : sizes.weekRow
+        ? "ms-2"
+        : sizes.stacked
+          ? ""
+          : "ms-2.5";
+  // Week tiles draw the disc inside their own layout (stacked head, slim first row).
+  const discInMain = sizes.stacked || sizes.weekRow;
   const past = status === "past";
   const bring = showsBring(event, status) ? (event.bring ?? []) : [];
   const bringId = useId();
@@ -343,69 +370,60 @@ export function EventTile({
       )}
     </div>
   ) : null;
-  // Slimmest week tile, all day: the badges move to the time row (only an icon there), so
-  // the title keeps the width of its row.
-  const allDayBadges = sizes.weekRow && event.allDay && !rowBadges;
+  // The time-of-day icon always sits beside the time (in the slimmest week tile the row
+  // spans the tile for it, so "10:30 PM" and "Ganztägig" fit there too).
   const meta = (
     <p
-      className={`${sizes.metaText} text-text-muted flex min-w-0 items-center ${sizes.weekRow ? "gap-1" : "gap-1.5"} ${sizes.stacked ? "justify-center" : ""}`}
+      data-testid="tile-meta"
+      className={`${sizes.metaText} text-text-muted flex min-w-0 items-center ${sizes.weekRow ? "gap-1" : "gap-1.5"} ${sizes.stacked ? "justify-center" : ""} ${sizes.weekRow && tint.stripes.length > 0 ? "ps-2" : ""}`}
     >
       {event.allDay ? (
         <AllDayIcon className={sizes.allDayIcon} />
-      ) : timeOfDay !== null && !sizes.weekRow ? (
+      ) : timeOfDay !== null ? (
         <TimeOfDayIcon timeOfDay={timeOfDay} className={sizes.timeIcon} />
       ) : null}
-      {/* The slimmest week tile shows the all-day icon alone (too narrow for the word,
-          which stays in the accessible name). */}
-      {!(sizes.weekRow && event.allDay) && (
-        <span className="min-w-0 truncate">{time}</span>
-      )}
+      <span data-testid="tile-time" className="min-w-0 truncate">
+        {time}
+      </span>
       {!sizes.inline && !bringRow && chips}
-      {allDayBadges && <span className="ms-auto flex shrink-0">{badges}</span>}
     </p>
   );
-  const plainEmoji = (
-    <Emoji
+  const disc = (
+    <EmojiDisc
       emoji={event.icon}
-      className={`${sizes.emoji} ${past ? "grayscale" : ""}`}
-    />
+      disc={`${sizes.disc} ${stripeRoom}`}
+      className={sizes.emoji}
+      past={past}
+    >
+      {sizes.cues && status === "current" && (
+        <span
+          data-testid="now-cue"
+          className={`bg-now text-surface rounded-pill absolute start-0 top-0 grid place-items-center ${sizes.cue}`}
+        >
+          <ClockIcon className="size-[75%]" />
+        </span>
+      )}
+      {sizes.cues && status === "upcoming" && next && (
+        <span
+          data-testid="next-cue"
+          className={`bg-surface text-now ring-now rounded-pill absolute start-0 top-0 grid place-items-center ring-2 ${sizes.cue}`}
+        >
+          <NextIcon className="size-[70%]" />
+        </span>
+      )}
+    </EmojiDisc>
   );
-  const disc =
-    sizes.disc === null ? null : (
-      <EmojiDisc
-        emoji={event.icon}
-        disc={`${sizes.disc} ${stripeRoom}`}
-        className={sizes.emoji}
-        past={past}
-      >
-        {status === "current" && (
-          <span
-            data-testid="now-cue"
-            className={`bg-now text-surface rounded-pill absolute start-0 top-0 grid place-items-center ${sizes.cue}`}
-          >
-            <ClockIcon className="size-[75%]" />
-          </span>
-        )}
-        {status === "upcoming" && next && (
-          <span
-            data-testid="next-cue"
-            className={`bg-surface text-now ring-now rounded-pill absolute start-0 top-0 grid place-items-center ring-2 ${sizes.cue}`}
-          >
-            <NextIcon className="size-[70%]" />
-          </span>
-        )}
-      </EmojiDisc>
-    );
   const main = sizes.stacked ? (
     <>
-      {/* Week tiles are picture-first. The badges sit beside the emoji in their own
-         grid column (side by side, a gap to the emoji, never on top of it); the
-         emoji stays centred while there is room. */}
+      {/* Week tiles are picture-first: the emoji on its light disc. The badges sit
+         beside it in their own grid column (side by side, a gap to the disc, never on
+         top of it); the disc stays centred while there is room, and the start column
+         gives way first, so three badges still fit the narrow columns. */}
       <div
         data-testid="tile-head"
-        className="grid w-full min-w-0 grid-cols-[1fr_auto_1fr] items-start gap-1"
+        className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)] items-start gap-0.5"
       >
-        <span className="col-start-2 flex">{plainEmoji}</span>
+        <span className="col-start-2 flex">{disc}</span>
         {tint.badges.length > 0 && (
           <span className="col-start-3 justify-self-end">{badges}</span>
         )}
@@ -423,37 +441,23 @@ export function EventTile({
       <div className="w-full min-w-0">{meta}</div>
     </>
   ) : sizes.weekRow ? (
-    // Slimmest week tile: emoji beside the title (badges at its end) and the time.
-    <>
-      {/* The time-of-day icon sits on the emoji's corner (as on the meal plates),
-         so the time row has the width for "10:30 PM". */}
-      <span
-        className={`relative inline-flex shrink-0 ${tint.stripes.length > 0 ? "ms-2" : ""}`}
-      >
-        {plainEmoji}
-        {!event.allDay && timeOfDay !== null && (
-          <span
-            data-testid="tile-time-of-day"
-            className="absolute -end-1 -bottom-1"
-          >
-            <TimeOfDayIcon timeOfDay={timeOfDay} className={sizes.timeIcon} />
+    // Slimmest week tile: the emoji on its disc beside the title (badges at its end),
+    // then the time-of-day icon and the time in a row across the whole tile, so it has
+    // the width for "10:30 PM".
+    <div className="flex w-full min-w-0 flex-col">
+      <div className="flex min-w-0 items-center gap-1.5">
+        {disc}
+        <p
+          className={`${sizes.title} hidden min-w-0 flex-1 font-extrabold hyphens-manual @min-[6rem]:block`}
+        >
+          <span data-testid="tile-title" className={sizes.titleCut}>
+            {event.title}
           </span>
-        )}
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col justify-center">
-        <div className="flex min-w-0 items-center justify-end gap-1">
-          <p
-            className={`${sizes.title} hidden min-w-0 flex-1 font-extrabold hyphens-manual @min-[7rem]:block`}
-          >
-            <span data-testid="tile-title" className={sizes.titleCut}>
-              {event.title}
-            </span>
-          </p>
-          {!allDayBadges && !rowBadges && badges}
-        </div>
-        {meta}
+        </p>
+        {!rowBadges && <span className="ms-auto flex shrink-0">{badges}</span>}
       </div>
-    </>
+      {meta}
+    </div>
   ) : sizes.inline ? (
     // Slim: one row (title cut with an ellipsis, badges, time), so a full day fits.
     <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -524,14 +528,14 @@ export function EventTile({
             data-testid="tile-main"
             className={`flex w-full min-w-0 flex-1 items-center ${bringTile?.row ?? ""}`}
           >
-            {disc}
+            {!discInMain && disc}
             {main}
           </div>
           {chipRow}
         </>
       ) : (
         <>
-          {disc}
+          {!discInMain && disc}
           {main}
           {chipRow}
         </>

@@ -253,3 +253,164 @@ export async function clothingPlacement(
       };
     });
 }
+
+/** Tolerance for sub-pixel layout in CSS px. */
+const SUBPIXEL = 0.5;
+
+/**
+ * Every week tile, measured in the browser (T-60): nothing inside a tile leaves its row or
+ * the tile (an element inside an `overflow: hidden` box is that box's business, e.g. a
+ * truncated title); the emoji sits on its light disc, clear of the tile's top edge
+ * (`discClearRem`); the time-of-day icon shares the row with the time; the title is shown
+ * (cut with an ellipsis at most); in the six narrow columns the time label ("10:30 PM",
+ * "Ganztägig") is never cut. Returns the problems found, an empty list when all is well.
+ */
+export async function weekTileProblems(
+  page: Page,
+  discClearRem = 0.25,
+): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready);
+  return page.getByTestId("week-board").evaluate(
+    (board, { clear, subpixel }) => {
+      const rem = parseFloat(
+        getComputedStyle(document.documentElement).fontSize,
+      );
+      const problems: string[] = [];
+      const inside = (rect: DOMRect, box: DOMRect): boolean =>
+        rect.left >= box.left - subpixel &&
+        rect.top >= box.top - subpixel &&
+        rect.right <= box.right + subpixel &&
+        rect.bottom <= box.bottom + subpixel;
+      const clips = (el: Element): boolean =>
+        getComputedStyle(el).overflow !== "visible";
+      for (const column of board.querySelectorAll<HTMLElement>(
+        "[data-testid=day-column]",
+      )) {
+        const today = column.dataset["today"] === "true";
+        for (const tile of column.querySelectorAll<HTMLElement>("article")) {
+          const name = `${column.dataset["date"] ?? ""} ${tile.dataset["size"] ?? ""} ${(tile.getAttribute("aria-label") ?? "").slice(0, 30)}`;
+          const box = tile.getBoundingClientRect();
+          // Rows (flex/grid boxes that do not clip) hold their children; the tile holds all.
+          const walk = (parent: Element): void => {
+            const parentBox = parent.getBoundingClientRect();
+            const display = getComputedStyle(parent).display;
+            const row =
+              parent !== tile &&
+              (display.includes("flex") || display.includes("grid"));
+            for (const child of parent.children) {
+              const style = getComputedStyle(child);
+              if (style.display === "none" || style.position === "absolute") {
+                continue;
+              }
+              const rect = child.getBoundingClientRect();
+              if (!inside(rect, box)) problems.push(`${name}: leaves the tile`);
+              if (row && !inside(rect, parentBox)) {
+                problems.push(
+                  `${name}: leaves its row (${child.tagName} ${child.textContent.slice(0, 12)})`,
+                );
+              }
+              if (!clips(child)) walk(child);
+            }
+          };
+          walk(tile);
+          const disc = tile.querySelector("[data-testid=emoji-disc]");
+          if (disc === null) {
+            problems.push(`${name}: no disc`);
+          } else if (
+            (disc.getBoundingClientRect().top - box.top) / rem <
+            clear - 0.01
+          ) {
+            problems.push(`${name}: disc at the top edge`);
+          }
+          const title = tile.querySelector("[data-testid=tile-title]");
+          const line = title?.parentElement;
+          if (
+            line === null ||
+            line === undefined ||
+            getComputedStyle(line).display === "none"
+          ) {
+            problems.push(`${name}: no title`);
+          } else {
+            const cut =
+              line.scrollWidth > line.clientWidth + 1 ||
+              line.scrollHeight > line.clientHeight + 1 ||
+              (title !== null &&
+                title instanceof HTMLElement &&
+                (title.scrollWidth > title.clientWidth + 1 ||
+                  title.scrollHeight > title.clientHeight + 1));
+            // `line-clamp` draws its own ellipsis; `truncate` sets `text-overflow`.
+            const ellipsis = [line, title].some((el) => {
+              if (!(el instanceof HTMLElement)) return false;
+              const css = getComputedStyle(el);
+              return (
+                css.textOverflow === "ellipsis" ||
+                css.webkitLineClamp !== "none"
+              );
+            });
+            if (cut && !ellipsis) problems.push(`${name}: title cut bare`);
+            // A clamp draws its ellipsis only when the text fills its first line: a
+            // title pushed below an empty first line (e.g. by floated badges) is cut by
+            // a whole line with no ellipsis.
+            if (cut && title !== null) {
+              const range = document.createRange();
+              range.selectNodeContents(title);
+              const tops = [...range.getClientRects()]
+                .filter((rect) => rect.width > 0)
+                .map((rect) => rect.top);
+              const lineHeight = parseFloat(getComputedStyle(line).lineHeight);
+              if (
+                tops.length > 0 &&
+                Math.min(...tops) - line.getBoundingClientRect().top >
+                  lineHeight / 2
+              ) {
+                problems.push(`${name}: title starts below an empty line`);
+              }
+            }
+          }
+          const meta = tile.querySelector("[data-testid=tile-meta]");
+          const time = tile.querySelector<HTMLElement>(
+            "[data-testid=tile-time]",
+          );
+          const timeOfDay = meta?.querySelector(".font-emoji");
+          if (
+            tile.dataset["allDay"] !== "true" &&
+            time !== null &&
+            timeOfDay !== undefined &&
+            timeOfDay !== null &&
+            timeOfDay.parentElement !== time.parentElement
+          ) {
+            problems.push(`${name}: time-of-day icon away from the time`);
+          }
+          if (
+            !today &&
+            time !== null &&
+            time.scrollWidth > time.clientWidth + 1
+          ) {
+            problems.push(`${name}: time label cut (${time.textContent})`);
+          }
+        }
+      }
+      return problems;
+    },
+    { clear: discClearRem, subpixel: SUBPIXEL },
+  );
+}
+
+/** Bring chip sizes (rem) per column: today's wider column and the narrow ones. */
+export async function weekChipSizes(
+  page: Page,
+): Promise<{ today: number[]; narrow: { size: string; rem: number }[] }> {
+  return page.getByTestId("week-board").evaluate((board) => {
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const today: number[] = [];
+    const narrow: { size: string; rem: number }[] = [];
+    for (const chip of board.querySelectorAll("[data-testid=bring-chip]")) {
+      const width = chip.getBoundingClientRect().width / rem;
+      const column = chip.closest<HTMLElement>("[data-testid=day-column]");
+      const tile = chip.closest<HTMLElement>("article");
+      if (column?.dataset["today"] === "true") today.push(width);
+      else narrow.push({ size: tile?.dataset["size"] ?? "", rem: width });
+    }
+    return { today, narrow };
+  });
+}

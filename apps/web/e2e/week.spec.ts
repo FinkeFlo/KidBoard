@@ -1,7 +1,16 @@
 import { expect, test } from "@playwright/test";
 
-import { columnAccount, expectNoOverflow } from "./layout";
-import { agenda, config, mockBoard, type MockEvent } from "./mockApi";
+import { demoWeather } from "../demo/demoData";
+import { columnAccount, expectNoOverflow, weekTileProblems } from "./layout";
+import {
+  agenda,
+  CHILDREN,
+  config,
+  dateOf,
+  mockBoard,
+  type MockEvent,
+  NOW,
+} from "./mockApi";
 
 const SHOT_DIR = process.env["E2E_SCREENSHOT_DIR"];
 
@@ -105,10 +114,11 @@ test.describe("week view", () => {
     const goal = wednesday.getByTestId("column-target");
     await expect(goal).toContainText("🎂");
     await expect(goal).toContainText("🦊");
-    // A busy day shrinks to the last step (small emoji beside title and time) before it
-    // sums up, and keeps its titles.
+    // A busy day shrinks to the last step (small emoji beside the title, the time below)
+    // before it sums up, and keeps its titles.
     await expect(wednesday).toHaveAttribute("data-size", "week-slim");
     await expect(wednesday.getByTestId("tile-title").first()).toBeVisible();
+    expect(await weekTileProblems(page)).toEqual([]);
     // One moon per night still to sleep: in each header before the target day.
     await expect(
       columns.evaluateAll((all) =>
@@ -287,4 +297,253 @@ test.describe("week view", () => {
     expect(fits).toBe(true);
     await expectNoOverflow(page);
   });
+
+  for (const locale of ["en", "de"] as const) {
+    test(`today's wider column gives a normal day two-line titles (${locale})`, async ({
+      page,
+    }) => {
+      const long =
+        "Kinderturnen in der Sporthalle am Marktplatz mit Elternabend";
+      await mockBoard(page, {
+        config: config({ locale }),
+        agenda: agenda(
+          [
+            { title: "Lunch with grandma", icon: "🍝", time: "12:30" },
+            {
+              title: "Football practice",
+              icon: "⚽",
+              time: "15:00",
+              childIds: ["ben"],
+            },
+            // Pale emoji on Ben's light blue and on a neutral tile.
+            {
+              title: "Dentist",
+              icon: "🦷",
+              time: "16:00",
+              childIds: ["ben"],
+              bring: ["🪥", "🧸"],
+            },
+            { title: long, icon: "🥛", time: "22:30", childIds: ["mia"] },
+            // Tomorrow, a narrow column: three tiles step down to the dense size.
+            {
+              title: "Dentist",
+              icon: "🦷",
+              time: "08:00",
+              day: 1,
+              childIds: ["ben"],
+            },
+            { title: "Milk", icon: "🥛", time: "12:00", day: 1 },
+            {
+              title: "Stargazing",
+              icon: "🔭",
+              time: "22:30",
+              day: 1,
+              childIds: ["mia", "ben"],
+            },
+          ],
+          MEALS,
+        ),
+      });
+      await page.goto("/");
+      await page
+        .getByRole("button", { name: locale === "en" ? "Week" : "Woche" })
+        .click();
+      const today = page.locator("[data-testid=day-column][data-today=true]");
+      await expect(today.getByTestId("event-tile")).toHaveCount(4);
+      // The picture beside the text, a title of up to two lines.
+      await expect(today).toHaveAttribute("data-size", /^week-wide(-dense)?$/u);
+      const titles = await today.getByTestId("tile-title").evaluateAll((all) =>
+        all.map((title) => {
+          const line = title.parentElement as HTMLElement;
+          const css = getComputedStyle(line);
+          return {
+            text: title.textContent,
+            lines: Math.round(
+              line.getBoundingClientRect().height / parseFloat(css.lineHeight),
+            ),
+            cut: line.scrollHeight > line.clientHeight + 1,
+            clamp: css.webkitLineClamp,
+            ellipsis: css.textOverflow,
+          };
+        }),
+      );
+      // "Lunch with grandma" wraps to a second line instead of "Lunch wi…".
+      expect(titles[0]).toMatchObject({
+        text: "Lunch with grandma",
+        lines: 2,
+        cut: false,
+      });
+      expect(titles[1]).toMatchObject({
+        text: "Football practice",
+        cut: false,
+      });
+      // A title longer than two lines is cut and ends in an ellipsis.
+      expect(titles[3]).toMatchObject({
+        lines: 2,
+        cut: true,
+        clamp: "2",
+        ellipsis: "ellipsis",
+      });
+      const tomorrow = page.getByTestId("day-column").nth(1);
+      await expect(tomorrow).toHaveAttribute("data-size", "week-dense");
+      // Pale emoji sit on the light disc, clear of the tile's top edge, in today's wide
+      // column and in a narrow one.
+      for (const column of [today, tomorrow]) {
+        for (const icon of ["🦷", "🥛"]) {
+          const disc = column
+            .getByTestId("emoji-disc")
+            .filter({ hasText: icon });
+          await expect(disc).toHaveCount(1);
+          const background = await disc.evaluate(
+            (el) => getComputedStyle(el).backgroundColor,
+          );
+          expect(background).not.toBe("rgba(0, 0, 0, 0)");
+        }
+      }
+      expect(await weekTileProblems(page)).toEqual([]);
+      await expectNoOverflow(page);
+    });
+  }
+
+  /**
+   * Narrow columns at each step, every tile drawn, with the weather line (a list of about
+   * 20rem at 1280x800): a three-child all-day event (with and without a bring list) and
+   * a 22:30 event, so "10:30 PM" / "22:30" and "All day" / "Ganztägig" are measured
+   * whole, and the three badges fit their row. `chips` timed tiles (22:30 first) carry a
+   * bring list too, which steps the columns down to `week-small`.
+   */
+  const NARROW: {
+    day: number;
+    size: string;
+    extra: number;
+    bring: boolean;
+    chips: number;
+  }[] = [
+    { day: 1, size: "week", extra: 0, bring: false, chips: 0 },
+    { day: 2, size: "week-dense", extra: 1, bring: false, chips: 0 },
+    { day: 3, size: "week-small", extra: 1, bring: false, chips: 2 },
+    { day: 4, size: "week-slim", extra: 3, bring: false, chips: 0 },
+    { day: 5, size: "week-slim", extra: 3, bring: true, chips: 0 },
+    { day: 6, size: "week-small", extra: 1, bring: true, chips: 1 },
+  ];
+  for (const locale of ["en", "de"] as const) {
+    test(`narrow columns keep "10:30 PM" and the all-day word whole at every size (${locale})`, async ({
+      page,
+    }) => {
+      const chip = (on: boolean): { bring?: string[] } =>
+        on ? { bring: ["🧢", "🥪"] } : {};
+      const events: MockEvent[] = NARROW.flatMap(
+        ({ day, extra, bring, chips }) => [
+          {
+            title: "Zoo trip",
+            icon: "🦁",
+            time: null,
+            day,
+            childIds: ["mia", "ben", "leo"],
+            ...chip(bring),
+          },
+          {
+            title: "Stargazing",
+            icon: "🔭",
+            time: "22:30",
+            day,
+            childIds: ["mia", "ben", "leo"],
+            ...chip(chips > 0),
+          },
+          ...Array.from({ length: extra }, (_, i) => ({
+            title: `Errand ${String(i)}`,
+            icon: "🛒",
+            time: `${String(8 + i).padStart(2, "0")}:00`,
+            day,
+            childIds: ["ben"],
+            ...chip(i + 1 < chips),
+          })),
+        ],
+      );
+      await mockBoard(page, {
+        config: config({
+          locale,
+          children: [
+            ...CHILDREN,
+            { id: "leo", name: "Leo", color: "child-3", avatar: "🦁" },
+          ],
+          weather: true,
+        }),
+        agenda: agenda(events, MEALS),
+        weather: demoWeather(dateOf(0), NOW),
+      });
+      await page.goto("/");
+      await page
+        .getByRole("button", { name: locale === "en" ? "Week" : "Woche" })
+        .click();
+      const columns = page.getByTestId("day-column");
+      await expect(columns).toHaveCount(7);
+      // The weather line makes the header taller: measure after it arrived.
+      await expect(page.getByTestId("weather-chip")).toHaveCount(7);
+      const late = locale === "en" ? "10:30 PM" : "22:30";
+      const allDay = locale === "en" ? "All day" : "Ganztägig";
+      for (const { day, size, extra } of NARROW) {
+        const column = columns.nth(day);
+        await expect(column).toHaveAttribute("data-size", size);
+        // Every tile drawn, nothing summed up.
+        await expect(column.getByTestId("event-tile")).toHaveCount(2 + extra);
+        await expect(column.getByTestId("column-more")).toHaveCount(0);
+        const times = await column.getByTestId("tile-time").evaluateAll((all) =>
+          all.map((el) => ({
+            text: el.textContent,
+            cut: el.scrollWidth > el.clientWidth + 1,
+          })),
+        );
+        expect(times).toContainEqual({ text: late, cut: false });
+        expect(times).toContainEqual({ text: allDay, cut: false });
+      }
+      expect(await weekTileProblems(page)).toEqual([]);
+      await expectNoOverflow(page);
+    });
+  }
+
+  for (const count of [3, 4]) {
+    test(`four children on a tile in today's column: the cut title keeps its ellipsis (${String(count)} tiles)`, async ({
+      page,
+    }) => {
+      const four = ["mia", "ben", "leo", "ida"];
+      await mockBoard(page, {
+        config: config({
+          children: [
+            ...CHILDREN,
+            { id: "leo", name: "Leo", color: "child-3", avatar: "🦁" },
+            { id: "ida", name: "Ida", color: "child-4", avatar: "🐸" },
+          ],
+        }),
+        agenda: agenda(
+          Array.from({ length: count }, (_, i) => ({
+            title: "Zoo trip all day long with everyone",
+            icon: "🦁",
+            time: `${String(13 + i)}:00`,
+            childIds: four,
+            // One bring list: four tiles no longer fit the first step.
+            ...(i === 0 && count === 4 ? { bring: ["🧢", "🥪"] } : {}),
+          })),
+          MEALS,
+        ),
+      });
+      await page.goto("/");
+      await page.getByRole("button", { name: "Week" }).click();
+      const today = page.locator("[data-testid=day-column][data-today=true]");
+      await expect(today.getByTestId("event-tile")).toHaveCount(count);
+      // Three tiles keep the first step, four the second (both two-line titles).
+      await expect(today).toHaveAttribute(
+        "data-size",
+        count === 3 ? "week-wide" : "week-wide-dense",
+      );
+      // Three badges and "+1", none of them over the title; the title starts on its
+      // first line, so the clamp draws its ellipsis.
+      await expect(today.getByTestId("child-badges-more").first()).toHaveText(
+        "+1",
+      );
+      expect(await weekTileProblems(page)).toEqual([]);
+      await expect(today.getByTestId("badge-float")).toHaveCount(0);
+      await expectNoOverflow(page);
+    });
+  }
 });

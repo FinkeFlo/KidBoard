@@ -7,12 +7,21 @@ import {
   TILE_HEIGHT_REM,
 } from "../components/EventTile";
 import { COLUMN_GAP_REM, SUMMARY_ROW_REM } from "../day/columnCapacity";
-import { fitWeekColumn, WEEK_SIZES, weekRowsRem } from "./weekCapacity";
+import {
+  fitWeekColumn,
+  WEEK_SIZES,
+  WEEK_WIDE_SIZES,
+  weekRowsRem,
+} from "./weekCapacity";
 
 const WEEK = TILE_HEIGHT_REM.week;
 const DENSE = TILE_HEIGHT_REM["week-dense"];
 const SMALL = TILE_HEIGHT_REM["week-small"];
 const SLIM = TILE_HEIGHT_REM["week-slim"];
+const WIDE = TILE_HEIGHT_REM["week-wide"];
+const WIDE_SLIM = TILE_HEIGHT_REM["week-wide-slim"];
+/** Both ladders: the six narrow columns and today's wider one. */
+const LADDERS = [WEEK_SIZES, WEEK_WIDE_SIZES] as const;
 
 interface Item {
   id: number;
@@ -55,6 +64,19 @@ describe("fitWeekColumn", () => {
     expect(SLIM).toBeLessThan(SMALL);
   });
 
+  it("steps today's wider column from two-line to one-line wide tiles", () => {
+    expect(WEEK_WIDE_SIZES).toEqual([
+      "week-wide",
+      "week-wide-dense",
+      "week-wide-slim",
+    ]);
+    const heights = WEEK_WIDE_SIZES.map((size) => TILE_HEIGHT_REM[size]);
+    expect(heights).toEqual([...heights].sort((a, b) => b - a));
+    expect(new Set(heights).size).toBe(heights.length);
+    // The picture beside the text: every wide step is lower than the narrow normal tile.
+    expect(WIDE).toBeLessThan(WEEK);
+  });
+
   it("shows everything until the column is measured", () => {
     expect(fitWeekColumn(list(3), null)).toEqual({
       size: "week",
@@ -64,6 +86,13 @@ describe("fitWeekColumn", () => {
     });
     expect(fitWeekColumn(list(7), null).size).toBe("week-dense");
     expect(fitWeekColumn(list(7), null).hidden).toEqual([]);
+    // Today's ladder: its own first and second step.
+    expect(fitWeekColumn(list(3), null, [], WEEK_WIDE_SIZES).size).toBe(
+      "week-wide",
+    );
+    expect(fitWeekColumn(list(7), null, [], WEEK_WIDE_SIZES).size).toBe(
+      "week-wide-dense",
+    );
   });
 
   it("has no +N when all tiles fit, however many (no fixed count)", () => {
@@ -144,40 +173,42 @@ describe("fitWeekColumn", () => {
   });
 
   it("never loses an event and never exceeds the height, for every height and mix", () => {
-    for (let count = 0; count <= 12; count += 1) {
-      for (let pastCount = 0; pastCount <= count; pastCount += 3) {
-        const items = today(count - pastCount, pastCount);
-        for (let height = 0; height <= 40; height += 0.25) {
-          const fit = fitWeekColumn(items, height);
-          expect(
-            ids([...fit.visible, ...fit.past, ...fit.hidden]).sort(
-              (a, b) => a - b,
-            ),
-          ).toEqual(ids(items));
-          // Past events are either all tiles (nothing folded or hidden) or all folded.
-          if (fit.past.length > 0) {
-            expect(fit.past).toHaveLength(pastCount);
-          }
-          if (fit.hidden.length > 0) {
-            expect(fit.visible.some((item) => item.status === "past")).toBe(
-              false,
+    for (const sizes of LADDERS)
+      for (let count = 0; count <= 12; count += 1) {
+        for (let pastCount = 0; pastCount <= count; pastCount += 3) {
+          const items = today(count - pastCount, pastCount);
+          for (let height = 0; height <= 40; height += 0.25) {
+            const fit = fitWeekColumn(items, height, [], sizes);
+            expect(sizes).toContain(fit.size);
+            expect(
+              ids([...fit.visible, ...fit.past, ...fit.hidden]).sort(
+                (a, b) => a - b,
+              ),
+            ).toEqual(ids(items));
+            // Past events are either all tiles (nothing folded or hidden) or all folded.
+            if (fit.past.length > 0) {
+              expect(fit.past).toHaveLength(pastCount);
+            }
+            if (fit.hidden.length > 0) {
+              expect(fit.visible.some((item) => item.status === "past")).toBe(
+                false,
+              );
+            }
+            const summaries =
+              (fit.past.length > 0 ? 1 : 0) + (fit.hidden.length > 0 ? 1 : 0);
+            const used = rows(
+              fit.visible.length,
+              TILE_HEIGHT_REM[fit.size],
+              summaries,
             );
-          }
-          const summaries =
-            (fit.past.length > 0 ? 1 : 0) + (fit.hidden.length > 0 ? 1 : 0);
-          const used = rows(
-            fit.visible.length,
-            TILE_HEIGHT_REM[fit.size],
-            summaries,
-          );
-          // A column too short even for one tile shows only the summaries (they may
-          // not fit below ~5 rem; nothing smaller exists).
-          if (height >= 2 * SUMMARY_ROW_REM + COLUMN_GAP_REM) {
-            expect(used).toBeLessThanOrEqual(height + 1e-6);
+            // A column too short even for one tile shows only the summaries (they may
+            // not fit below ~5 rem; nothing smaller exists).
+            if (height >= 2 * SUMMARY_ROW_REM + COLUMN_GAP_REM) {
+              expect(used).toBeLessThanOrEqual(height + 1e-6);
+            }
           }
         }
       }
-    }
   });
 
   it("sums up only when one more slim tile would not fit (no +N above free space)", () => {
@@ -195,18 +226,36 @@ describe("fitWeekColumn", () => {
     }
   });
 
-  it("keeps a busy today whole in the measured week column (1280x800: 23.8 rem)", () => {
-    // The demo's today at 10:20: two finished, six upcoming (one all-day).
-    const fit = fitWeekColumn(today(6, 2), 23.8);
-    expect(fit.size).toBe("week-slim");
+  it("keeps a busy today whole in its wider column when the strip and six slim tiles fit", () => {
+    // Two finished, six upcoming (one all-day) in a 23.8 rem list: 2.25 + 6 * 3 + 6 * 0.5.
+    const fit = fitWeekColumn(today(6, 2), 23.8, [], WEEK_WIDE_SIZES);
+    expect(fit.size).toBe("week-wide-slim");
     expect(fit.visible).toHaveLength(6);
     expect(fit.past).toHaveLength(2);
     expect(fit.hidden).toEqual([]);
-    // At 16:10: four finished, four upcoming fit as small stacked tiles.
-    expect(fitWeekColumn(today(4, 4), 23.8)).toMatchObject({
-      size: "week-small",
-      hidden: [],
-    });
+    // Four finished, four upcoming keep the two-line tiles.
+    expect(fitWeekColumn(today(4, 4), 23.8, [], WEEK_WIDE_SIZES)).toMatchObject(
+      { size: "week-wide", hidden: [] },
+    );
+    // The same day in a narrow column of that height needs one "+N" more.
+    expect(fitWeekColumn(today(6, 2), 23.8).hidden).toHaveLength(1);
+  });
+
+  it("sums up in today's column only when one more wide slim tile would not fit", () => {
+    for (let tiles = 1; tiles <= 7; tiles += 1) {
+      const short = rows(tiles + 1, WIDE_SLIM, 1) - 0.01;
+      const fit = fitWeekColumn(list(tiles + 3), short, [], WEEK_WIDE_SIZES);
+      expect(fit).toMatchObject({ size: "week-wide-slim" });
+      expect(fit.visible).toHaveLength(tiles);
+      expect(
+        fitWeekColumn(
+          list(tiles + 3),
+          rows(tiles + 1, WIDE_SLIM, 1),
+          [],
+          WEEK_WIDE_SIZES,
+        ).visible,
+      ).toHaveLength(tiles + 1);
+    }
   });
 
   it("shows only +N in a column too short for one tile", () => {
@@ -223,15 +272,18 @@ describe("fitWeekColumn", () => {
 });
 
 describe("fitWeekColumn with bring lists", () => {
-  it("every week size grows by a chip row for a tile with a bring list, and keeps its order", () => {
-    const withChips = WEEK_SIZES.map(
-      (size) => TILE_HEIGHT_REM[size] + BRING_EXTRA_REM[size],
-    );
-    for (const size of WEEK_SIZES) {
-      expect(BRING_EXTRA_REM[size]).toBeGreaterThan(0);
-    }
-    expect(withChips).toEqual([...withChips].sort((a, b) => b - a));
-  });
+  it.for(LADDERS)(
+    "every week size grows by a chip row for a tile with a bring list, and keeps its order (ladder %#)",
+    (sizes) => {
+      const withChips = sizes.map(
+        (size) => TILE_HEIGHT_REM[size] + BRING_EXTRA_REM[size],
+      );
+      for (const size of sizes) {
+        expect(BRING_EXTRA_REM[size]).toBeGreaterThan(0);
+      }
+      expect(withChips).toEqual([...withChips].sort((a, b) => b - a));
+    },
+  );
 
   it("counts the chip row of exactly the tiles that show one", () => {
     const items = list(3);
@@ -245,7 +297,9 @@ describe("fitWeekColumn with bring lists", () => {
 
   it("steps down sooner when tiles carry chips, without a +N while they fit", () => {
     const items = list(3);
-    const height = rows(3, WEEK);
+    // Three dense tiles with chip rows fit; three plain normal ones would too.
+    const height = rows(3, DENSE + BRING_EXTRA_REM["week-dense"]);
+    expect(rows(3, WEEK + BRING_EXTRA_REM.week)).toBeGreaterThan(height);
     expect(fitWeekColumn(items, height).size).toBe("week");
     const fit = fitWeekColumn(items, height, items);
     expect(fit.size).toBe("week-dense");
@@ -258,49 +312,52 @@ describe("fitWeekColumn with bring lists", () => {
       (index) => index % 2 === 1,
       (index) => index === 0,
     ];
-    for (let count = 0; count <= 12; count += 1) {
-      for (let pastCount = 0; pastCount <= count; pastCount += 3) {
-        const items = today(count - pastCount, pastCount);
-        for (const mask of masks) {
-          const bring = items.filter(
-            (item, index) => mask(index) && item.status !== "past",
-          );
-          for (let height = 0; height <= 40; height += 0.25) {
-            const fit = fitWeekColumn(items, height, bring);
-            expect(
-              ids([...fit.visible, ...fit.past, ...fit.hidden]).sort(
-                (a, b) => a - b,
-              ),
-            ).toEqual(ids(items));
-            const summaries =
-              (fit.past.length > 0 ? 1 : 0) + (fit.hidden.length > 0 ? 1 : 0);
-            const used = weekRowsRem(fit.visible, fit.size, summaries, bring);
-            const slimWithChips = SLIM + BRING_EXTRA_REM["week-slim"];
-            if (
-              height >=
-              slimWithChips + 2 * SUMMARY_ROW_REM + 2 * COLUMN_GAP_REM
-            ) {
-              expect(used).toBeLessThanOrEqual(height + 1e-6);
-            }
-            if (fit.hidden.length > 0) {
-              expect(fit.size).toBe("week-slim");
-              // One more tile (the next hidden one) would not have fitted.
-              const more = [...fit.visible, fit.hidden[0]].flatMap((item) =>
-                item === undefined ? [] : [item],
-              );
-              const rest = fit.hidden.length > 1 ? 1 : 0;
+    for (const sizes of LADDERS)
+      for (let count = 0; count <= 12; count += 1) {
+        const smallest = sizes[sizes.length - 1] ?? "week-slim";
+        for (let pastCount = 0; pastCount <= count; pastCount += 3) {
+          const items = today(count - pastCount, pastCount);
+          for (const mask of masks) {
+            const bring = items.filter(
+              (item, index) => mask(index) && item.status !== "past",
+            );
+            for (let height = 0; height <= 40; height += 0.25) {
+              const fit = fitWeekColumn(items, height, bring, sizes);
               expect(
-                weekRowsRem(
-                  more,
-                  "week-slim",
-                  (fit.past.length > 0 ? 1 : 0) + rest,
-                  bring,
+                ids([...fit.visible, ...fit.past, ...fit.hidden]).sort(
+                  (a, b) => a - b,
                 ),
-              ).toBeGreaterThan(height + 1e-6);
+              ).toEqual(ids(items));
+              const summaries =
+                (fit.past.length > 0 ? 1 : 0) + (fit.hidden.length > 0 ? 1 : 0);
+              const used = weekRowsRem(fit.visible, fit.size, summaries, bring);
+              const slimWithChips =
+                TILE_HEIGHT_REM[smallest] + BRING_EXTRA_REM[smallest];
+              if (
+                height >=
+                slimWithChips + 2 * SUMMARY_ROW_REM + 2 * COLUMN_GAP_REM
+              ) {
+                expect(used).toBeLessThanOrEqual(height + 1e-6);
+              }
+              if (fit.hidden.length > 0) {
+                expect(fit.size).toBe(smallest);
+                // One more tile (the next hidden one) would not have fitted.
+                const more = [...fit.visible, fit.hidden[0]].flatMap((item) =>
+                  item === undefined ? [] : [item],
+                );
+                const rest = fit.hidden.length > 1 ? 1 : 0;
+                expect(
+                  weekRowsRem(
+                    more,
+                    smallest,
+                    (fit.past.length > 0 ? 1 : 0) + rest,
+                    bring,
+                  ),
+                ).toBeGreaterThan(height + 1e-6);
+              }
             }
           }
         }
       }
-    }
   });
 });

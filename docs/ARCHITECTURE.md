@@ -669,18 +669,22 @@ chips (`BringChips`: each icon through `<Emoji>` on a `--color-chip` disc with a
 over show them (`showsBring`); past tiles and the "vorbei"/"done" strip never do. Chips are
 decorative (`aria-hidden`); the tile has one accessible description listing every icon
 (`aria-describedby` → `event.bring`, "Bring along: 👟 🩱" / "Mitbringen: 👟 🩱"). Where they
-go: in today's column (about twice as wide) at the end of the time row, `slim` at the end
-of its one row (at most 40 % of it), the all-day banner before the badges; these tiles keep
-their height and their 24px chips. The narrow tiles (`compact`, `compact-dense` and every
-week size) have no room beside the time, so the chips (28px, `week-slim` 24px: its
-7.7rem at 1280 and its place as the last step before "+N" cannot afford more) get a row
-of their own and the tile grows by `BRING_EXTRA_REM` (the measured title lines, time row,
-chip row, gaps and a little vertical padding that keeps the title off the edge, minus the
-plain height: `compact` 2rem, `compact-dense` 1.625, `week` 1.875, `week-dense` 2,
-`week-small` 1.875, `week-slim` 1.25). Where the picture sits beside the text
-(`compact`, `compact-dense`, `week-slim`) that row spans the tile below picture and text
-and ends with the child badges, so the title keeps the tile's whole width (`compact` two
-lines); stacked week tiles keep the badges beside the emoji. `tileHeightRem`,
+go: in today's overview column (about twice as wide) at the end of the time row, `slim` at
+the end of its one row (at most 40 % of it), the all-day banner before the badges; these
+tiles keep their height and their 24px chips. The narrow tiles (`compact`, `compact-dense`)
+and every week size have no room beside the time, so the chips get a row of their own and
+the tile grows by `BRING_EXTRA_REM` (the measured disc, title lines, time row, chip row,
+gaps and a little vertical padding that keeps the title off the edge, minus the plain
+height: `compact` 2rem, `compact-dense` 1.625, `week` 1.875, `week-dense` 1.75,
+`week-small` 1.875, `week-slim` 1.625, `week-wide` 2, `week-wide-dense` 1.875,
+`week-wide-slim` 1.75). The chips are 28px (`large`) everywhere in that row, also in every
+step of today's wider week column (T-60); only `week-slim`, the last step of the six narrow
+week columns (about 7.07rem at 1280x800), keeps 24px: 28px would cost a whole tile on a
+school day and leave room for only two chips beside the badges. Where the picture sits
+beside the text (`compact`, `compact-dense`, `week-slim`, the `week-wide` sizes) that row
+spans the tile below picture and text and ends with the child badges, so the title keeps
+the tile's whole width (`compact` two lines); stacked week tiles keep the badges beside
+the emoji. `tileHeightRem`,
 `fitColumn`/`freeRem` and `fitWeekColumn` (`weekRowsRem`) count exactly those tiles taller,
 so the space rules (fold, shrink, then "+N" only when one more tile would not fit) and
 `shown + folded + summed up = n` hold with bring lists too. The chip area asks for the
@@ -775,7 +779,9 @@ refused). Unusable config text falls back to the neutral fill. The value is only
 style value, never in class names.
 
 **Tile anatomy.** The emoji sits on a light disc with a thin ring (`EmojiDisc`), so pale
-glyphs (🦷, 🥛) stay visible on light tints and at night; week tiles have no disc. At
+glyphs (🦷, 🥛) stay visible on light tints and at night; week tiles too (T-60), with at
+least 0.25rem between disc and tile edge (a child's 4px edge is drawn over the content);
+their disc carries no "now"/"next" cue (the ring says it). At
 night avatar discs and child edges are mixed a quarter towards the page
 (`CHILD_FILL`/`CHILD_EDGE`, contrast tested), stripes dimmed alike. Titles
 may wrap to two lines where the tile has the height (large, medium, compact, prominent);
@@ -786,7 +792,8 @@ title; `slim` puts title, badges and time in one row. Titles break between words
 (`hyphens: manual`, no automatic hyphenation); a single word longer than the line ends in
 "…". Today's emoji: large 3.5rem (prominent 4.5rem), medium 3rem, dense 2.75rem in a
 3.5rem tile, slim 2rem in a 2.75rem tile (the last step before "+N"). Time-of-day
-icons are at least 1.5rem, in the overview and the week.
+icons are at least 1.5rem in the overview and in the week's `week` / `week-dense` tiles
+(the smaller week steps use 1.125rem and 1rem), always beside the time.
 
 **States:**
 
@@ -862,27 +869,41 @@ extra screen, one glance). **Order of the events** (the first ones get tiles, th
 becomes "+N"): 0. events already over today rank **last** (the column answers "what is
 still to come?"), 1. `countdown` events, 2. all-day events, 3. timed events by start (a
 multi-day event continuing from an earlier day counts as the earliest), ties by title.
+**Today's column is wider** (T-60): the grid is `3fr` for today against `2fr` for each of
+the six others, measured so the others still show a title and "10:30 PM" / "Ganztägig"
+at 1280x800 in both locales (their tiles are about 7.07rem wide there; the weekday
+headings are `text-tile-compact`, so "Donnerstag" / "Wednesday" stay on one line).
 **Space-based layout:** like the overview, the week measures its columns
-(`useContentHeight`) and `fitWeekColumn` takes the first that fits: every event as a
-`week` tile (finished ones receded); else *all* finished events fold into the "done"
-strip (check mark, up to two grey checked icons as far as they fit whole, "+N",
-accessible name listing every title) and the upcoming tiles shrink `week` (7.25rem) →
-`week-dense` (5.25) → `week-small` (4.75) → `week-slim` (3); only then the least important
-upcoming events are summed up in "+N" (their small emoji plus the count, plain text, no
-button look; the accessible label names the titles), and only when one more `week-slim`
-tile would not fit (at 1280x800 a column's list is about 23.8rem: the strip plus six slim
-tiles). Never a fixed count; `shown + folded + summed up` = the day's events. Week tiles
-are the overview's `EventTile`: `week` / `week-dense` / `week-small` stacked (emoji with the
-child badges in their own grid column beside it, never on top of it; the title, two lines
-broken at spaces for `week`, one truncated line below; then the time-of-day icon and the
-time), `week-slim` a row (1.75rem emoji with the time-of-day icon on its corner, as on the
-meal plates; beside it the title with the badges at its end, then the time; all-day: only
-the span icon, with the badges, the word stays in the name). Every size keeps the title
-where the column is wide enough (CSS container query on the column's list: 5.5rem,
-`week-slim` 7rem), so today's column reads like the others. Tinted by the child
-(`resolveTileTint`) with edge or stripes and badges per child, so colour is never the only
-cue; events without a child are neutral. A tile with a bring list gets a chip row below
-the time (`BRING_EXTRA_REM` taller, counted by `fitWeekColumn`; see "Bring chips").
+(`useContentHeight`) and `fitWeekColumn` takes the first that fits: every event as a tile
+at the column's largest size (finished ones receded); else *all* finished events fold
+into the "done" strip (check mark, up to two grey checked icons as far as they fit whole,
+"+N", accessible name listing every title) and the upcoming tiles shrink step by step
+through the column's ladder: the six narrow columns `WEEK_SIZES` `week` (7.5rem) →
+`week-dense` (5.75) → `week-small` (5) → `week-slim` (3.125), today's wider column
+`WEEK_WIDE_SIZES` `week-wide` (4.75) → `week-wide-dense` (4.25) → `week-wide-slim` (3);
+only then the least important upcoming events are summed up in "+N" (their small emoji
+plus the count, plain text, no button look; the accessible label names the titles), and
+only when one more tile of the column's last step would not fit (at 1280x800 a column's
+list is about 21.75rem, 20rem with the weather line). Never a fixed count; `shown +
+folded + summed up` = the day's events. Week tiles are the overview's `EventTile`, the
+emoji always on its light disc: `week` / `week-dense` / `week-small` stacked (disc with
+the child badges in their own grid column beside it, never on top of it; the title, two
+lines broken at spaces for `week`, one truncated line below; then the time-of-day icon
+and the time, caption-sized; the badges are 1.25rem and the start column gives way first,
+so three fit beside the disc), `week-slim` two rows (a 1.625rem disc beside the title with
+the badges at its end, then the time-of-day icon or the span icon and the time or the
+all-day word in one 1rem line across the whole tile, so six of them still fit a busy
+narrow day at 1280x800). Every narrow
+size keeps the title where the column is wide enough (CSS container query on the
+column's list: 5.5rem, `week-slim` 6rem). Today's wider column reads like an overview
+day: the disc beside the text, a two-line title in `week-wide` (the overview's `compact`
+tile) and `week-wide-dense` (smaller text), one line in `week-wide-slim`, each cut with an
+ellipsis. Its badges (1.25rem) sit beside the clamped title rather than floating into its
+first line: a float that leaves no room for the first word empties that line, and the
+clamp then cuts without an ellipsis (four children: three badges and "+1"). Tinted by the child (`resolveTileTint`) with edge or stripes and badges per
+child, so colour is never the only cue; events without a child are neutral. A tile with a
+bring list gets a chip row below the time (`BRING_EXTRA_REM` taller, counted by
+`fitWeekColumn`; see "Bring chips").
 **Countdown day:** every header has the same slot right of the date (so all dates align):
 one 🌙 on each day before the awaited day (the night still to sleep), the awaited event's
 icon on that day, empty after it. The awaited day gets a ring in the countdown colour

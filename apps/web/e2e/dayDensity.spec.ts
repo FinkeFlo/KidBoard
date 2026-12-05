@@ -7,6 +7,8 @@ import {
   expectNoOverflow,
   MEALS,
   minEmojiRem,
+  weekChipSizes,
+  weekTileProblems,
 } from "./layout";
 import {
   agenda,
@@ -382,12 +384,52 @@ test("evening: 🎒 for both children and five clothing items keep the bring row
   await expectNoOverflow(page);
 });
 
+/** All-day event of the week matrix: three children (stripes and three badges). */
+const WEEK_ALL_DAY: MockEvent = ALL_DAY;
+
 /**
- * All-day event of the week matrix, for two children: a three-child all-day `week-slim`
- * tile overflows its row by a few pixels without any bring list (known, not part of this
- * check).
+ * Two crowded days in the narrow columns (T-60), so they reach `week-slim`: a three-child
+ * all-day event without (day 4) and with (day 5) a bring list, pale emoji (🦷 on Ben's
+ * light blue, 🥛), shared tiles and a "10:30 PM" event.
  */
-const WEEK_ALL_DAY: MockEvent = { ...ALL_DAY, childIds: ["mia", "ben"] };
+const CROWDED_DAYS: MockEvent[] = [4, 5].flatMap((day) => {
+  const allDay: MockEvent = {
+    title: ALL_DAY.title,
+    icon: ALL_DAY.icon,
+    time: null,
+    childIds: ["mia", "ben", "leo"],
+    day,
+  };
+  return [
+    day === 4 ? allDay : { ...allDay, bring: ["🧢", "🥪"] },
+    {
+      title: "Zahnarzt",
+      icon: "🦷",
+      time: "08:00",
+      day,
+      childIds: ["ben"],
+      bring: ["🪥"],
+    },
+    { title: "Milch holen", icon: "🥛", time: "09:00", day, childIds: ["ben"] },
+    {
+      title: "Turnen",
+      icon: "🤸",
+      time: "10:00",
+      day,
+      childIds: ["mia", "ben", "leo"],
+    },
+    { title: "Musik", icon: "🎻", time: "11:00", day },
+    { title: "Baden", icon: "🛁", time: "18:00", day, childIds: ["leo"] },
+    { title: "Lesen", icon: "📚", time: "21:00", day },
+    {
+      title: "Sternschnuppen",
+      icon: "🔭",
+      time: "22:30",
+      day,
+      childIds: ["mia", "ben"],
+    },
+  ];
+});
 
 for (let count = 1; count <= 12; count += 1) {
   const locale = count % 2 === 0 ? "de" : "en";
@@ -397,7 +439,13 @@ for (let count = 1; count <= 12; count += 1) {
     await mockBoard(page, {
       config: config({ locale, children: KIDS, weather: true }),
       agenda: agenda(
-        [WEEK_ALL_DAY, COUNTDOWN, ...todayEvents(count), ...OTHER_DAYS],
+        [
+          WEEK_ALL_DAY,
+          COUNTDOWN,
+          ...todayEvents(count),
+          ...OTHER_DAYS,
+          ...CROWDED_DAYS,
+        ],
         MEALS,
       ),
       weather: densityWeather(),
@@ -426,6 +474,34 @@ for (let count = 1; count <= 12; count += 1) {
     await expect(
       today.locator("article[data-status=past] [data-testid=bring-chips]"),
     ).toHaveCount(0);
+    // Every tile holds its rows, its emoji sits on a disc clear of the top edge, the
+    // time-of-day icon sits beside the time, titles show, narrow time labels are whole.
+    expect(await weekTileProblems(page)).toEqual([]);
+    // The crowded narrow days reach the last step and lose nothing (8 events each).
+    for (const offset of [4, 5]) {
+      const column = page.locator(
+        `[data-testid=day-column][data-date="${dateOf(offset)}"]`,
+      );
+      await expect(column).toHaveAttribute("data-size", "week-slim");
+      const crowded = await columnAccount(column);
+      expect(crowded.shown.length + crowded.hidden).toBe(8);
+    }
+    // Today's column is wider than the six others (3fr against 2fr).
+    const widths = await page
+      .getByTestId("day-column")
+      .evaluateAll((all) => all.map((el) => el.getBoundingClientRect().width));
+    const [first = 0, ...others] = widths;
+    for (const width of others) {
+      expect(first / width).toBeGreaterThan(1.45);
+      expect(first / width).toBeLessThan(1.55);
+    }
+    // Bring chips: at least 28px in today's column, 24px only in the narrow slim tiles.
+    const chips = await weekChipSizes(page);
+    expect(chips.today.length).toBeGreaterThan(0);
+    for (const rem of chips.today) expect(rem).toBeGreaterThanOrEqual(1.75);
+    for (const chip of chips.narrow) {
+      expect(chip.rem).toBeCloseTo(chip.size === "week-slim" ? 1.5 : 1.75, 2);
+    }
     await expectWholeChips(page);
     await expectNoOverflow(page);
   });

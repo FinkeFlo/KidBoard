@@ -21,7 +21,7 @@ import type { BoardWeather, DayWeather } from "../weather/buildBoardWeather";
 import { WeatherChip, weatherName } from "../weather/WeatherChip";
 import { chronological, type WeekDay } from "./buildWeekModel";
 import { MealRows } from "./MealRows";
-import { fitWeekColumn } from "./weekCapacity";
+import { fitWeekColumn, WEEK_SIZES, WEEK_WIDE_SIZES } from "./weekCapacity";
 
 /** 🌙 counts sleeps and nothing else (merge rule 1); one per night still to sleep. */
 const MOON = "🌙";
@@ -59,6 +59,8 @@ function WeekColumn({
     measured === null ? null : measured.height / measured.rem,
     // Tiles with bring chips are taller (a chip row of their own).
     day.events.filter((item) => showsBring(item.event, item.status)),
+    // Today's column is wider: the emoji beside the text, two-line titles.
+    day.isToday ? WEEK_WIDE_SIZES : WEEK_SIZES,
   );
   const shown = chronological(fit.visible);
   // The strip lists the finished events oldest first.
@@ -131,7 +133,7 @@ function WeekColumn({
                   weather: weatherName(t, weather, { current: false }),
                 })
           }
-          className={`${label} text-tile font-extrabold break-words hyphens-auto`}
+          className={`${label} text-tile-compact font-extrabold break-words hyphens-auto`}
         >
           {formatWeekday(day.date, format)}
         </h2>
@@ -222,7 +224,9 @@ export interface WeekBoardProps {
 }
 
 /**
- * Seven day columns side by side (today first) in the overview's tile language: tinted
+ * Seven day columns side by side (today first, wider: 3fr against 2fr, so its tiles put
+ * the emoji beside a two-line title while the six others keep a title and "10:30 PM" /
+ * "Ganztägig" at 1280x800) in the overview's tile language: tinted
  * tiles with child badges, a title (where the column is wide enough) and a time-of-day symbol, meals as a
  * three-row list. How many tiles fit is measured per column (`fitWeekColumn`): finished
  * events fold into the "done" strip first, then the tiles shrink, and only then the least
@@ -241,7 +245,7 @@ export function WeekBoard({
       role="group"
       aria-label={t("week.label")}
       data-testid="week-board"
-      className="gap-gutter grid min-h-0 flex-1 grid-cols-7 grid-rows-[minmax(0,1fr)]"
+      className="gap-gutter grid min-h-0 flex-1 grid-cols-[3fr_repeat(6,2fr)] grid-rows-[minmax(0,1fr)]"
     >
       {days.map((day) => (
         <WeekColumn

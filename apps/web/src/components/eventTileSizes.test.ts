@@ -20,6 +20,7 @@ const BASE: Omit<SizeClasses, "tile" | "disc" | "emoji" | "title"> = {
   inline: false,
   weekRow: false,
   cue: "size-6",
+  cues: true,
 };
 
 type Row = Pick<SizeClasses, "tile" | "disc" | "emoji" | "title"> &
@@ -74,50 +75,102 @@ const PLAIN: Record<TileSize, Row> = {
     title: "text-tile-compact line-clamp-1",
   },
   week: {
-    tile: "h-29 flex-col justify-center gap-0.5 px-1.5",
-    disc: null,
-    emoji: "text-[2.5rem]",
+    tile: "h-30 flex-col justify-center gap-0.5 px-1.5",
+    disc: "size-11",
+    emoji: "text-[2.25rem]",
     title: "text-meta leading-tight",
     titleCut: "line-clamp-2 break-words",
+    metaText: "text-caption",
+    allDayIcon: "size-5",
+    badge: "size-5",
+    badgeText: "text-[0.75rem]",
+    badgeOverlap: "-ms-1.25",
     stacked: true,
+    cues: false,
   },
   "week-dense": {
-    tile: "h-21 flex-col justify-center gap-0.5 px-1.5",
-    disc: null,
-    emoji: "text-[2rem]",
-    title: "text-caption",
-    titleCut: "block truncate",
-    stacked: true,
-  },
-  "week-small": {
-    tile: "h-19 flex-col justify-center gap-0.5 px-1.5",
-    disc: null,
+    tile: "h-23 flex-col justify-center gap-0.5 px-1.5",
+    disc: "size-9",
     emoji: "text-[1.75rem]",
     title: "text-caption",
     titleCut: "block truncate",
     metaText: "text-caption",
     allDayIcon: "size-5",
+    badge: "size-5",
+    badgeText: "text-[0.75rem]",
+    badgeOverlap: "-ms-1.25",
+    stacked: true,
+    cues: false,
+  },
+  "week-small": {
+    tile: "h-20 flex-col justify-center gap-0.5 px-1.5",
+    disc: "size-8",
+    emoji: "text-[1.5rem]",
+    title: "text-caption",
+    titleCut: "block truncate",
+    metaText: "text-caption",
+    allDayIcon: "size-4.5",
     timeIcon: "text-[1.125rem]",
     badge: "size-5",
     badgeText: "text-[0.75rem]",
     badgeOverlap: "-ms-1.25",
     stacked: true,
     cue: "size-4",
+    cues: false,
   },
   "week-slim": {
-    tile: "h-12 gap-2 ps-1.5 pe-1",
-    disc: null,
-    emoji: "text-[1.75rem]",
+    tile: "h-12.5 flex-col justify-center ps-1.5 pe-1",
+    disc: "size-6.5",
+    emoji: "text-[1.25rem]",
     title: "text-caption",
     titleCut: "block truncate",
-    metaText: "text-caption",
+    metaText: "text-caption leading-4",
     allDayIcon: "size-4",
     timeIcon: "text-[1rem]",
+    badge: "size-4.5",
+    badgeText: "text-[0.6875rem]",
+    badgeOverlap: "-ms-1",
+    weekRow: true,
+    cue: "size-4",
+    cues: false,
+  },
+  "week-wide": {
+    tile: "h-tile-compact gap-1.5 ps-1.5 pe-1.5",
+    disc: "size-12",
+    emoji: "text-[2.5rem]",
+    title: "text-tile-compact line-clamp-2",
     badge: "size-5",
     badgeText: "text-[0.75rem]",
     badgeOverlap: "-ms-1.25",
-    weekRow: true,
+    cues: false,
+  },
+  "week-wide-dense": {
+    tile: "h-17 gap-1.5 ps-1.5 pe-1.5",
+    disc: "size-11",
+    emoji: "text-[2.25rem]",
+    title: "text-meta leading-tight line-clamp-2",
+    metaText: "text-caption",
+    allDayIcon: "size-5",
+    timeIcon: "text-[1.125rem]",
+    badge: "size-5",
+    badgeText: "text-[0.75rem]",
+    badgeOverlap: "-ms-1.25",
     cue: "size-4",
+    cues: false,
+  },
+  "week-wide-slim": {
+    tile: "h-12 gap-1.5 ps-1.5 pe-1.5",
+    disc: "size-9",
+    emoji: "text-[1.75rem]",
+    title: "text-caption line-clamp-1",
+    metaText: "text-caption",
+    allDayIcon: "size-5",
+    timeIcon: "text-[1.125rem]",
+    badge: "size-5",
+    badgeText: "text-[0.75rem]",
+    badgeOverlap: "-ms-1.25",
+    cue: "size-4",
+    cues: false,
   },
 };
 
@@ -172,6 +225,7 @@ const FIELDS: readonly (keyof SizeClasses)[] = [
   "inline",
   "weekRow",
   "cue",
+  "cues",
 ];
 
 const BOOLEAN_FIELDS: ReadonlySet<keyof SizeClasses> = new Set([
@@ -179,6 +233,7 @@ const BOOLEAN_FIELDS: ReadonlySet<keyof SizeClasses> = new Set([
   "stacked",
   "inline",
   "weekRow",
+  "cues",
 ]);
 
 function expectedPlain(size: TileSize): SizeClasses {
@@ -215,11 +270,12 @@ describe("tileClasses", () => {
       const value = resolved[field];
       if (BOOLEAN_FIELDS.has(field)) {
         expect(typeof value, field).toBe("boolean");
-      } else if (field === "disc" && size.startsWith("week")) {
-        // Week tiles have no disc behind the emoji.
-        expect(value, field).toBeNull();
-      } else if (field === "titleCut" && !size.startsWith("week")) {
-        // Only week tiles cut the title text itself.
+      } else if (
+        field === "titleCut" &&
+        (!size.startsWith("week") || size.startsWith("week-wide"))
+      ) {
+        // Only the narrow week tiles cut the title text itself (the wide ones clamp it
+        // like the overview's tiles).
         expect(value, field).toBe("");
       } else {
         expect(value, field).toEqual(expect.any(String));

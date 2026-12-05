@@ -127,6 +127,34 @@ describe("WeekBoard", () => {
     expect(columns[1]?.className).not.toContain("ring-today-ring");
   });
 
+  it("gives today's first column the larger share and its own wide tiles", () => {
+    stubListHeight(40);
+    const columns = renderWeek([
+      eventFixture({ id: "t1", title: "Lunch with grandma" }),
+      eventFixture({
+        id: "t2",
+        title: "Football",
+        start: "2026-11-22T16:00:00+01:00",
+        end: "2026-11-22T17:00:00+01:00",
+      }),
+      ...hourly("2026-11-23", 2),
+    ]);
+    // Today 3fr against 2fr for each of the six others (Tailwind's arbitrary grid).
+    expect(screen.getByTestId("week-board")).toHaveClass(
+      "grid-cols-[3fr_repeat(6,2fr)]",
+    );
+    // Today: the emoji on its disc beside a two-line title; the others stacked.
+    const [today, monday] = columns as [HTMLElement, HTMLElement];
+    expect(today).toHaveAttribute("data-size", "week-wide");
+    expect(monday).toHaveAttribute("data-size", "week");
+    for (const tile of tilesOf(today)) {
+      expect(tile).toHaveAttribute("data-size", "week-wide");
+      expect(within(tile).getByTestId("tile-title").parentElement).toHaveClass(
+        "line-clamp-2",
+      );
+    }
+  });
+
   it("shows events as week tiles in the overview's tile language, in time order", () => {
     const monday = renderWeek(
       hourly("2026-11-23", 3).map((event, i) => ({
@@ -204,9 +232,9 @@ describe("WeekBoard", () => {
   });
 
   it("sums up what does not fit as a quiet +N with small icons and a screen reader text", () => {
-    // Slim tiles: three plus the +N row (3 * 3 + 3 * 0.5 + 2.25 = 12.75 rem); a fourth
-    // would need 16.25 rem, all six 20.5 rem.
-    stubListHeight(13);
+    // Slim tiles: three plus the +N row (3 * 3.125 + 3 * 0.5 + 2.25 = 13.125 rem); a
+    // fourth would need 16.75 rem, all six 21.25 rem.
+    stubListHeight(14);
     const monday = renderWeek(hourly("2026-11-23", 6))[1] as HTMLElement;
     expect(tilesOf(monday)).toHaveLength(3);
     expect(monday).toHaveAttribute("data-size", "week-slim");
@@ -230,7 +258,8 @@ describe("WeekBoard", () => {
   });
 
   it("folds today's finished events into the done strip first, so upcoming ones keep their tiles", () => {
-    // Room for four dense tiles and the strip (4 * 5.25 + 0.5 * 4 + 2.25 = 25.25 rem).
+    // Room for the strip and four of today's wide tiles (2.25 + 4 * 4.75 + 0.5 * 4 =
+    // 23.25 rem), not for all nine (46.75 rem).
     stubListHeight(25.5);
     // Now is 12:00: Events 0..4 (07:00..11:00) are over, 12:00 is current, 13:00+ upcoming.
     const today = renderWeek(hourly("2026-11-22", 9))[0] as HTMLElement;
@@ -253,13 +282,13 @@ describe("WeekBoard", () => {
     expect(list.firstElementChild).toContainElement(strip);
   });
 
-  it("keeps a busy today whole and titled in a 1280x800 week column (no +N above free space)", () => {
-    // The measured list at 1280x800 is 23.8 rem: the strip plus six slim tiles fit
-    // (2.25 + 6 * 3 + 6 * 0.5 = 23.25 rem).
+  it("keeps a busy today whole and titled when the strip and six slim tiles fit (no +N above free space)", () => {
+    // A 23.8 rem list: the strip plus six of today's slim tiles fit (2.25 + 6 * 3 +
+    // 6 * 0.5 = 23.25 rem).
     stubListHeight(23.8);
     // Now is 12:00: Events 0..4 are over, 12:00 is current, 13:00..17:00 upcoming.
     const today = renderWeek(hourly("2026-11-22", 11))[0] as HTMLElement;
-    expect(today).toHaveAttribute("data-size", "week-slim");
+    expect(today).toHaveAttribute("data-size", "week-wide-slim");
     expect(within(today).queryByTestId("column-more")).toBeNull();
     const tiles = tilesOf(today);
     expect(tiles).toHaveLength(6);
@@ -285,8 +314,15 @@ describe("WeekBoard", () => {
       ...event,
       bring: ["🩱", "🧴", "🥽"],
     }));
-    // Exactly three normal week tiles high: with their chip rows they step down a size.
-    stubListHeight(3 * TILE_HEIGHT_REM.week + 2 * COLUMN_GAP_REM);
+    // Three dense tiles with their chip rows fit, three normal ones with theirs do not
+    // (three plain normal tiles would): with their chip rows they step down a size.
+    const height =
+      3 * (TILE_HEIGHT_REM["week-dense"] + BRING_EXTRA_REM["week-dense"]) +
+      2 * COLUMN_GAP_REM;
+    expect(3 * TILE_HEIGHT_REM.week + 2 * COLUMN_GAP_REM).toBeLessThanOrEqual(
+      height,
+    );
+    stubListHeight(height);
     const column = renderWeek(events)[1];
     if (column === undefined) throw new Error("no column");
     expect(tilesOf(column)).toHaveLength(3);

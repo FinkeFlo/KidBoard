@@ -6,12 +6,22 @@ import {
 } from "../day/columnCapacity";
 import { DENSE_FROM } from "../day/columnLayout";
 
-/** Tile sizes of a week column, largest first: the steps it shrinks through. */
+/** Tile sizes of a narrow week column, largest first: the steps it shrinks through. */
 export const WEEK_SIZES: readonly TileSize[] = [
   "week",
   "week-dense",
   "week-small",
   "week-slim",
+];
+
+/**
+ * Tile sizes of today's wider week column, largest first: the emoji beside the text, so
+ * a title keeps two lines in the first two steps.
+ */
+export const WEEK_WIDE_SIZES: readonly TileSize[] = [
+  "week-wide",
+  "week-wide-dense",
+  "week-wide-slim",
 ];
 
 export interface WeekFit<T> {
@@ -50,14 +60,17 @@ export function weekRowsRem<T>(
 /**
  * How many tiles a week column can show, decided by its measured height (`heightRem`,
  * `null` until measured: show everything). `items` come most important first; `bring`
- * are the ones whose tile shows a bring list (taller by its chip row). The same steps as
- * the overview's columns (`fitColumn`), taking the first that fits:
+ * are the ones whose tile shows a bring list (taller by its chip row); `sizes` is the
+ * column's ladder ({@link WEEK_SIZES}, or {@link WEEK_WIDE_SIZES} for today's wider
+ * column). The same steps as the overview's columns (`fitColumn`), taking the first that
+ * fits:
  *
  * 1. every event as a tile at the normal size (past ones receded);
  * 2. otherwise *all* past events fold into the "done" strip (so a finished event never
  *    takes a slot an upcoming one needs), and the upcoming tiles shrink step by step
- *    ({@link WEEK_SIZES}: stacked with a two-line title, stacked with a one-line title,
- *    the same smaller, then a slim row of small emoji beside title and time; every step
+ *    (`sizes`; narrow: stacked with a two-line title, stacked with a one-line title, the
+ *    same smaller, then a small emoji beside the title above the time; wide: the emoji
+ *    beside a two-line title, the same smaller, then beside a one-line title; every step
  *    keeps the title where the column is wide enough);
  * 3. only then the least important upcoming events are summed up in "+N", at the
  *    smallest size, with the largest number of tiles that still leaves room for it.
@@ -71,14 +84,15 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
   items: readonly T[],
   heightRem: number | null,
   bring: readonly T[] = [],
+  sizes: readonly TileSize[] = WEEK_SIZES,
 ): WeekFit<T> {
-  const largest = WEEK_SIZES[0] ?? "week";
-  const smallest = WEEK_SIZES[WEEK_SIZES.length - 1] ?? "week-slim";
+  const largest = sizes[0] ?? "week";
+  const smallest = sizes[sizes.length - 1] ?? "week-slim";
   const count = items.length;
   if (heightRem === null) {
     return {
       // Unmeasured: a busy day starts dense (with titles), never at the last step.
-      size: count >= DENSE_FROM ? "week-dense" : largest,
+      size: count >= DENSE_FROM ? (sizes[1] ?? largest) : largest,
       visible: [...items],
       past: [],
       hidden: [],
@@ -93,7 +107,7 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
   const past = items.filter((item) => item.status === "past");
   const upcoming = items.filter((item) => item.status !== "past");
   const strip = past.length > 0 ? 1 : 0;
-  for (const size of WEEK_SIZES) {
+  for (const size of sizes) {
     if (weekRowsRem(upcoming, size, strip, bring) <= available) {
       return { size, visible: upcoming, past, hidden: [] };
     }

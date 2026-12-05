@@ -201,6 +201,9 @@ describe("EventTile", () => {
       "week-dense",
       "week-small",
       "week-slim",
+      "week-wide",
+      "week-wide-dense",
+      "week-wide-slim",
     ] as const;
     for (const size of sizes) {
       for (const prominent of [false, true]) {
@@ -441,25 +444,83 @@ describe("EventTile", () => {
     expect(line.className).not.toContain("hyphens-auto");
     expect(tile()).toHaveAccessibleName("Swimming, 2:30 PM, For Mia");
     const icon = within(tile()).getByText("🌞");
-    // The time-of-day icon is as large as in the overview (>= 1.5rem).
+    // The time-of-day icon is as large as in the overview (>= 1.5rem), beside the time.
     expect(icon).toHaveClass("text-[1.5rem]");
-    // No disc on the narrow week tiles; the badges sit in their own grid column beside
-    // the emoji (never on top of it, never pinned into the corner).
-    expect(within(tile()).queryByTestId("emoji-disc")).toBeNull();
+    expect(icon.parentElement).toBe(within(tile()).getByTestId("tile-meta"));
+    expect(within(tile()).getByTestId("tile-time")).toHaveTextContent(
+      "2:30 PM",
+    );
+    // The emoji sits on its light disc (pale glyphs stay visible); the badges sit in
+    // their own grid column beside it (never on top of it, never pinned into the corner).
+    const disc = within(tile()).getByTestId("emoji-disc");
+    expect(disc).toHaveClass("size-11", "bg-surface-sunken", "rounded-pill");
+    expect(within(disc).getByText("🏊")).toHaveClass("text-[2.25rem]");
     const head = within(tile()).getByTestId("tile-head");
-    expect(head).toHaveClass("grid", "grid-cols-[1fr_auto_1fr]", "gap-1");
+    expect(head).toHaveClass(
+      "grid",
+      "grid-cols-[minmax(0,1fr)_auto_minmax(min-content,1fr)]",
+      "gap-0.5",
+    );
     expect(head).toContainElement(badges());
     expect(badges().parentElement).toHaveClass("col-start-3");
     expect(badges().parentElement?.className).not.toContain("absolute");
-    expect(within(head).getByText("🏊").parentElement).toHaveClass(
-      "col-start-2",
-    );
-    // Emoji + two title lines (1.25 line height) + time row (1.5rem icon) + gaps, inside
-    // the 4px edge on both sides.
+    expect(disc.parentElement).toHaveClass("col-start-2");
+    // Disc + two title lines (1.25 line height) + time row (1.5rem icon) + gaps, and
+    // 0.25rem above and below (a child's 4px edge is drawn over the content).
     expect(TILE_HEIGHT_REM.week).toBeGreaterThanOrEqual(
-      2.5 + 2 * 1.25 + 1.5 + 0.25 + 0.5,
+      2.75 + 2 * 1.25 + 1.5 + 0.25 + 0.5,
     );
   });
+
+  it('week tiles show "now" by their ring only, without a cue on the small disc', () => {
+    render(
+      <EventTile
+        event={eventFixture()}
+        childList={[]}
+        format={format}
+        status="current"
+        size="week-wide"
+      />,
+    );
+    expect(tile()).toHaveAttribute("data-status", "current");
+    expect(tile().className).toContain("ring-now");
+    expect(within(tile()).getByTestId("emoji-disc")).toBeInTheDocument();
+    expect(within(tile()).queryByTestId("now-cue")).toBeNull();
+  });
+
+  it.each([
+    ["week-wide", "line-clamp-2"],
+    ["week-wide-dense", "line-clamp-2"],
+    ["week-wide-slim", "line-clamp-1"],
+  ] as const)(
+    "%s (today's wider week column): the emoji on its disc beside the title (%s) and the time",
+    (size, clamp) => {
+      render(
+        <EventTile
+          event={eventFixture({ title: "Lunch with grandma" })}
+          childList={[]}
+          format={format}
+          timeOfDay="midday"
+          size={size}
+        />,
+      );
+      expect(tile()).toHaveAttribute("data-size", size);
+      // Picture beside the text, not stacked.
+      expect(tile().className).not.toContain("flex-col");
+      expect(within(tile()).queryByTestId("tile-head")).toBeNull();
+      const disc = within(tile()).getByTestId("emoji-disc");
+      const title = within(tile()).getByTestId("tile-title");
+      expect(disc.nextElementSibling).toContainElement(title);
+      // Cut titles end in an ellipsis (`line-clamp` with `text-ellipsis`).
+      expect(title.parentElement).toHaveClass(clamp, "text-ellipsis");
+      expect(within(tile()).getByText("🌞").parentElement).toBe(
+        within(tile()).getByTestId("tile-meta"),
+      );
+      expect(tile()).toHaveAccessibleName(
+        "Lunch with grandma, 2:30 PM, For everyone",
+      );
+    },
+  );
 
   it("shrinks through dense and small stacked week tiles, each keeping a one-line title", () => {
     for (const size of ["week-dense", "week-small"] as const) {
@@ -482,17 +543,17 @@ describe("EventTile", () => {
     expect(TILE_HEIGHT_REM["week-small"]).toBeLessThan(
       TILE_HEIGHT_REM["week-dense"],
     );
-    // dense: emoji 2 + title 1.09 + time 1.5; small: emoji 1.75 + title 1.09 + time
-    // 1.125 (rem), plus gaps and the 4px edge.
+    // dense: disc 2.25 + title 1.09 + time 1.5; small: disc 2 + title 1.09 + time
+    // 1.125 (rem), plus gaps and 0.25rem above and below.
     expect(TILE_HEIGHT_REM["week-dense"]).toBeGreaterThanOrEqual(
-      2 + 1.09 + 1.5 + 0.25 + 0.25,
+      2.25 + 1.09 + 1.5 + 0.25 + 0.5 - 0.01,
     );
     expect(TILE_HEIGHT_REM["week-small"]).toBeGreaterThanOrEqual(
-      1.75 + 1.09 + 1.125 + 0.25 + 0.5,
+      2 + 1.09 + 1.125 + 0.25 + 0.5 - 0.01,
     );
   });
 
-  it("slimmest week tile: small emoji with its time-of-day icon, title with badges, then the time", () => {
+  it("slimmest week tile: small emoji on its disc beside the title with badges, then the time-of-day icon beside the time", () => {
     render(
       <EventTile
         event={eventFixture({ childIds: ["mia"] })}
@@ -503,29 +564,36 @@ describe("EventTile", () => {
       />,
     );
     expect(tile()).toHaveAttribute("data-size", "week-slim");
-    expect(tile().className).not.toContain("flex-col");
+    // Two rows: disc, title and badges; then the time row across the tile.
+    expect(tile().className).toContain("flex-col");
     const title = within(tile()).getByTestId("tile-title");
     expect(title).toHaveTextContent("Swimming");
     // Shown where the column leaves the text room for it.
-    expect(title.parentElement).toHaveClass("hidden", "@min-[7rem]:block");
-    // The badges end the title's row; the time-of-day icon sits on the emoji's corner.
-    expect(title.parentElement?.parentElement).toContainElement(badges());
-    const corner = within(tile()).getByTestId("tile-time-of-day");
-    expect(corner).toHaveClass("absolute");
-    expect(within(corner).getByText("🌞")).toBeInTheDocument();
+    expect(title.parentElement).toHaveClass("hidden", "@min-[6rem]:block");
+    const row = title.parentElement?.parentElement as HTMLElement;
+    expect(row.firstElementChild).toBe(
+      within(tile()).getByTestId("emoji-disc"),
+    );
+    expect(row).toContainElement(badges());
+    // The time-of-day icon sits beside the time (no corner badge), in the row below.
+    const meta = within(tile()).getByTestId("tile-meta");
+    expect(row.nextElementSibling).toBe(meta);
     expect(within(tile()).getAllByText("🌞")).toHaveLength(1);
-    expect(within(tile()).getByText("2:30 PM")).toBeInTheDocument();
+    expect(within(meta).getByText("🌞")).toHaveClass("text-[1rem]");
+    expect(within(meta).getByTestId("tile-time")).toHaveTextContent("2:30 PM");
+    expect(within(tile()).queryByTestId("tile-time-of-day")).toBeNull();
     expect(tile()).toHaveAccessibleName("Swimming, 2:30 PM, For Mia");
     expect(TILE_HEIGHT_REM["week-slim"]).toBeLessThan(
       TILE_HEIGHT_REM["week-small"],
     );
-    // Title row (1.25rem badge) + time row (1.09rem) inside the 4px edge.
+    // Disc row (1.625rem) + time row (one 1rem line) and 0.25rem above and below.
+    expect(meta).toHaveClass("leading-4");
     expect(TILE_HEIGHT_REM["week-slim"]).toBeGreaterThanOrEqual(
-      1.25 + 1.09 + 0.5,
+      1.625 + 1 + 0.5,
     );
   });
 
-  it("slimmest week tile, all day: the icon alone in the time row, the badges there too", () => {
+  it("slimmest week tile, all day: the icon and the word in the time row, the badges beside the title", () => {
     render(
       <EventTile
         event={eventFixture({
@@ -539,15 +607,16 @@ describe("EventTile", () => {
         size="week-slim"
       />,
     );
-    // Too narrow for the word: it stays in the accessible name only.
-    expect(within(tile()).queryByText("All day")).toBeNull();
+    // The time row spans the tile: the span icon and the word fit there.
+    const meta = within(tile()).getByTestId("tile-meta");
+    expect(within(meta).getByTestId("all-day-icon")).toBeInTheDocument();
+    expect(within(meta).getByTestId("tile-time")).toHaveTextContent("All day");
     expect(tile()).toHaveAccessibleName("Swimming, All day, For Mia and Ben");
-    const icon = within(tile()).getByTestId("all-day-icon");
-    // The title's row keeps its width: the badges move to the time row.
-    expect(icon.parentElement).toContainElement(badges());
+    // The badges end the title's row, as on a timed tile; the time row keeps its width.
     expect(
       within(tile()).getByTestId("tile-title").parentElement?.parentElement,
-    ).not.toContainElement(badges());
+    ).toContainElement(badges());
+    expect(meta).not.toContainElement(badges());
   });
 
   it("cuts a long time label in a narrow week tile instead of pushing it out", () => {
@@ -639,6 +708,9 @@ describe("EventTile bring chips", () => {
     "week-dense",
     "week-small",
     "week-slim",
+    "week-wide",
+    "week-wide-dense",
+    "week-wide-slim",
   ];
   const TODAY_SIZES: TileSize[] = ["large", "medium", "dense", "slim"];
 
@@ -718,7 +790,14 @@ describe("EventTile bring chips", () => {
     }
   });
 
-  it.each(["compact", "compact-dense", "week-slim"] as const)(
+  it.each([
+    "compact",
+    "compact-dense",
+    "week-slim",
+    "week-wide",
+    "week-wide-dense",
+    "week-wide-slim",
+  ] as const)(
     "%s with a chip row: the title keeps the whole width, the badges end the chip row, padding keeps it off the edge",
     (size) => {
       render(
@@ -745,7 +824,8 @@ describe("EventTile bring chips", () => {
       expect(tile().className).toMatch(/\bflex-col\b/u);
       expect(tile().className).toMatch(/\b(py|pt)-/u);
       expect(row).toHaveClass("ps-2.5");
-      // 28px chips, except the slimmest week tile (24px, see TILE_CHIP_SIZE).
+      // 28px chips, except the narrow columns' slimmest week tile (24px, see
+      // TILE_CHIP_SIZE); today's wider column keeps 28px down to its last step.
       const chip = within(row).getAllByTestId("bring-chip")[0];
       expect(chip).toHaveClass(size === "week-slim" ? "size-6" : "size-7");
     },
@@ -768,13 +848,16 @@ describe("EventTile bring chips", () => {
     }
   });
 
-  it("the narrow sizes' chips are 28px (size-7) where the tile is wide enough, today's 24px", () => {
+  it("the narrow sizes' and today's wide week chips are 28px (size-7), today's overview 24px", () => {
     expect(TILE_CHIP_SIZE.compact).toBe("large");
     expect(TILE_CHIP_SIZE["compact-dense"]).toBe("large");
     expect(TILE_CHIP_SIZE.week).toBe("large");
     expect(TILE_CHIP_SIZE["week-dense"]).toBe("large");
     expect(TILE_CHIP_SIZE["week-small"]).toBe("large");
     expect(TILE_CHIP_SIZE["week-slim"]).toBe("regular");
+    expect(TILE_CHIP_SIZE["week-wide"]).toBe("large");
+    expect(TILE_CHIP_SIZE["week-wide-dense"]).toBe("large");
+    expect(TILE_CHIP_SIZE["week-wide-slim"]).toBe("large");
     for (const size of ["large", "medium", "dense", "slim"] as const) {
       expect(TILE_CHIP_SIZE[size]).toBe("regular");
     }
@@ -785,6 +868,9 @@ describe("EventTile bring chips", () => {
       "week",
       "week-dense",
       "week-small",
+      "week-wide",
+      "week-wide-dense",
+      "week-wide-slim",
     ] as const) {
       expect(BRING_EXTRA_REM[size]).toBeGreaterThanOrEqual(1.75 - 0.5);
     }
