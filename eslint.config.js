@@ -18,6 +18,8 @@ export default defineConfig(
     "**/blob-report/**",
     "**/playwright/.cache/**",
     "**/worker-configuration.d.ts",
+    // Agent worktrees are full repository copies; linting them runs out of memory.
+    ".claude/worktrees/**",
   ]),
   {
     files: ["**/*.{js,mjs,cjs,ts,tsx}"],
