@@ -40,6 +40,13 @@ updates:
           - "@types/react"
           - "@types/react-dom"
           - "@testing-library/*"
+      # TanStack Query packages share @tanstack/query-core. Bumped in separate PRs they
+      # install two query-core versions and fail the build (TS2322, private `Query`
+      # members differ), as happened with PRs #14/#15/#16. Keep them in one PR.
+      tanstack:
+        update-types: [minor, patch]
+        patterns:
+          - "@tanstack/*"
       cloudflare:
         update-types: [minor, patch]
         patterns:

@@ -18,5 +18,15 @@
   `CHANGELOG.md`, GitHub release + tag). Changesets is aimed at publishing many npm
   packages, which KidBoard does not do.
 * **Dependencies:** Dependabot (built into GitHub, no app install needed), weekly,
-  grouped (dev tooling, React, Cloudflare, GitHub Actions). Renovate considered; requires
-  installing an app on the account.
+  grouped (dev tooling, React, TanStack Query, Cloudflare, GitHub Actions). Renovate
+  considered; requires installing an app on the account.
+  * Packages that share a transitive dependency with private types (TanStack Query →
+    `@tanstack/query-core`) must be in one group; split PRs fail on a duplicated
+    `query-core` (lesson from the 2026-12-05 backlog, PRs #14–#16).
+  * Triage of a failing or conflicting Dependabot PR: all PRs touch `pnpm-lock.yaml`, so
+    serial merges re-run CI after every rebase. Merge the branches locally into `main`,
+    resolve the lockfile by taking `main`'s and running `pnpm install`, make sure
+    `pnpm-lock.yaml` holds one version per coupled package family, run the full gate,
+    push. GitHub marks the PRs merged or Dependabot closes them as obsolete.
+  * A grouped tooling bump can add lint rules (typescript-eslint 8.74 flagged the
+    deprecated zod `message` option): fix the code in the same commit, never relax the rule.

@@ -97,6 +97,9 @@ See `docs/PLAN.md` → "Definition of Done".
 ## Environment notes
 
 * Node 22 LTS, pnpm 10 (via `packageManager`/corepack).
+* Dependabot PRs: see ADR-0007 (coupled packages are grouped; merge the backlog locally in
+  one go, regenerate the lockfile with `pnpm install`, run the gate; check that the
+  lockfile has one `@tanstack/query-core` version).
 * Playwright: if a pre-installed Chromium is present (e.g. `/opt/pw-browsers/chromium`),
   set `PLAYWRIGHT_CHROMIUM_EXECUTABLE` to use it instead of downloading browsers.
 * `scripts/check-forbidden-terms.mjs` blocks terms that must never appear in files or commit
