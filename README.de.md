@@ -89,8 +89,9 @@ keins.
    - `KIDBOARD_ACCESS_TOKEN`: eine Zufallsfolge, z. B. aus `openssl rand -hex 32`. Sie ist
      Pflicht: ohne gültiges Token verweigert die API alles. Sie schützt eure Daten und wird
      für den Editor gebraucht.
-   - `KIDBOARD_PARENT_PIN`: 6 bis 12 Ziffern, nicht leicht zu erraten (keine Geburtstage);
-     damit öffnet sich der Editor.
+   - `KIDBOARD_PARENT_PIN`: 4 bis 12 Ziffern; damit öffnet sich der Editor. Eine einfache
+     (`1234`) funktioniert, aber der Editor warnt dann, dass sie leicht zu erraten ist; 6 oder
+     mehr zufällige Ziffern sind sicherer (keine Geburtstage).
    - `KIDBOARD_CONFIG`: eure Kinder (Name, Farbe, Emoji) und die Zeitzone als eine Zeile
      JSON. Die Beispielnamen ändern. Jedes `REPLACE_ME` ersetzen.
 
@@ -131,9 +132,10 @@ bleibt aus:
 2. **Kinderfarben.** In `KIDBOARD_CONFIG` sind nur `child-1` ... `child-6` oder Hex (`#rgb`,
    `#rrggbb`) gültig; ein Name wie `"red"` oder `rgb(...)` macht die ganze Konfiguration
    ungültig. Umstellen, z. B. `"red"` auf `"#cc0000"`.
-3. **PIN.** Eine zu leicht zu erratende PIN, etwa eine Reihe wie `123456`, schaltet den
-   Editor aus (das Log nennt den Grund;
-   [Regeln](docs/CONFIG.de.md#secrets-und-umgebungsvariablen)). Eine andere PIN wählen.
+3. **PIN.** 4 bis 12 Ziffern; andere Werte schalten den Editor aus (das Log nennt den Grund).
+   Eine einfache PIN wie `1234` oder eine Reihe wie `123456` lässt den Editor jetzt an, mit
+   einer Warnung im Log und im Editor
+   ([Regeln](docs/CONFIG.de.md#secrets-und-umgebungsvariablen)).
 4. **Einbetten.** Andere Seiten können das Board nicht mehr in einem Frame einbetten (z. B. ein
    Home-Assistant-Dashboard). Die Adresse des Dashboards in `FRAME_ANCESTORS` in
    `apps/web/headers/staticHeaders.ts` ergänzen, siehe [docs/DEPLOY.de.md](docs/DEPLOY.de.md).
@@ -154,7 +156,8 @@ Schritt für Schritt, der Weg über die Kommandozeile, eigene Domain und Logs:
 - **Ändern oder löschen:** auf "Ändern" tippen. Bei einem wöchentlichen Eintrag wählst du
   "nur am <Tag>" oder "ganze Reihe".
 - **Sperrt sich selbst** nach 3 Minuten ohne Eingabe, bei "Fertig" und wenn der Bildschirm
-  ausgeht. Zu viele falsche PINs sperren ihn für eine Weile
+  ausgeht. Innerhalb einer Minute nach der PIN öffnen "Fertig" und erneutes Halten des Stifts
+  ihn ohne PIN wieder. Zu viele falsche PINs sperren ihn für eine Weile
   ([Sperr-Regeln](docs/CONFIG.de.md#secrets-und-umgebungsvariablen)).
 - **Kalender auf dem Handy:** das optionale Secret `KIDBOARD_FEED_TOKEN` setzen (eine
   Zufallsfolge wie das Zugriffstoken, [Regeln](docs/CONFIG.de.md#secrets-und-umgebungsvariablen)).

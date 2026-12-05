@@ -18,14 +18,15 @@ export interface EditorScreenProps {
 
 /**
  * Shell of the parent editor, shown while the gate is unlocked: a full-screen modal
- * surface over the board with a title and "Done", which locks the gate and returns to
- * the board. The editor screens (T-45) render inside it.
+ * surface over the board with a title and "Done", which closes the gate and returns to
+ * the board. The editor screens (T-45) render inside it. With a weak PIN (ADR-0017) a
+ * calm note under the title says that it is easy to guess and how to change it.
  */
 export function EditorScreen({
   children,
 }: EditorScreenProps): React.JSX.Element {
   const { t } = useTranslation();
-  const { close } = useParentGate();
+  const { close, session } = useParentGate();
   const titleId = useId();
   const root = useRef<HTMLElement>(null);
   // PIN pads open above the editor (re-lock) carry the "locking soon" banner themselves.
@@ -63,6 +64,14 @@ export function EditorScreen({
           {t("parent.editor.done")}
         </button>
       </header>
+      {session?.weakPin === true && (
+        <p
+          data-testid="weak-pin-hint"
+          className="bg-notice text-on-notice rounded-tile text-body shrink-0 px-4 py-3 font-bold"
+        >
+          {t("parent.editor.weakPin", { name: "KIDBOARD_PARENT_PIN" })}
+        </p>
+      )}
       <PadHostContext value={registerPad}>
         <div data-testid="editor-content" className="min-h-0 flex-1">
           {children ?? (

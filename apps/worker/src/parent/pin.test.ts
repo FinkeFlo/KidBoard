@@ -12,20 +12,29 @@ describe("parentPinStatus", () => {
     [undefined, "unset"],
     ["", "unset"],
     ["246813", "valid"],
-    ["000000000000", "trivial"], // one repeated digit
-    ["111111", "trivial"],
-    ["123456", "trivial"], // rising run
-    ["23456789", "trivial"],
-    ["987654", "trivial"], // falling run
-    ["543210", "trivial"],
+    ["2468", "weak"], // 4 digits: allowed, but short
+    ["97531", "weak"], // 5 digits
+    ["0000", "weak"], // one repeated digit
+    ["1234", "weak"], // rising run
+    ["4321", "weak"], // falling run
+    ["000000000000", "weak"],
+    ["111111", "weak"],
+    ["123456", "weak"],
+    ["23456789", "weak"],
+    ["987654", "weak"],
+    ["543210", "weak"],
     ["123457", "valid"],
     ["121212", "valid"],
-    ["12345", "invalid"], // too short
+    ["135791357913", "valid"], // 12 digits
+    ["123", "invalid"], // too short
+    ["1", "invalid"],
     ["1234567890123", "invalid"], // too long
     ["12345a", "invalid"],
-    [" 123456", "invalid"], // no trimming
+    ["12a4", "invalid"],
+    [" 1234", "invalid"], // no trimming
     ["123456\n", "invalid"],
-    ["١٢٣٤٥٦", "invalid"], // non-ASCII digits
+    ["١٢٣٤", "invalid"], // non-ASCII digits
+    ["١٢٣٤٥٦", "invalid"],
     ["REPLACE_ME", "invalid"], // template value
     ["replace_me", "invalid"],
   ] as const)("%j → %s", (raw, expected) => {
@@ -51,8 +60,18 @@ describe("editorEnabled", () => {
     expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "REPLACE_ME" })).toBe(
       false,
     );
-    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "1234" })).toBe(false);
-    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "123456" })).toBe(false);
+    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "123" })).toBe(false);
+    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "12a4" })).toBe(false);
+    // Weak PINs keep the editor on (ADR-0017).
+    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "1234" })).toBe(true);
+    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "8642" })).toBe(true);
+    expect(editorEnabled({ ...on, KIDBOARD_PARENT_PIN: "123456" })).toBe(true);
+    expect(
+      editorEnabled({
+        KIDBOARD_DATA: db,
+        KIDBOARD_PARENT_PIN: "1234",
+      }),
+    ).toBe(false);
     expect(
       editorEnabled({
         KIDBOARD_PARENT_PIN: "246813",
@@ -76,24 +95,51 @@ describe("editorEnabled", () => {
     expect(editorEnabled(env)).toBe(false);
   });
 
-  it("warns about a misconfiguration without logging the PIN", () => {
+  it("warns about each misconfiguration once per isolate without logging the PIN", async () => {
+    // A fresh module = a fresh isolate (the warnings are remembered per isolate).
+    vi.resetModules();
+    const fresh = await import("./pin");
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-    editorEnabled({ KIDBOARD_PARENT_PIN: "98765" });
-    editorEnabled({ KIDBOARD_PARENT_PIN: "98765" });
-    editorEnabled({ KIDBOARD_PARENT_PIN: "654321" });
-    editorEnabled({ KIDBOARD_PARENT_PIN: "975318642" });
-    editorEnabled({
+    fresh.editorEnabled({ KIDBOARD_PARENT_PIN: "987" });
+    fresh.editorEnabled({ KIDBOARD_PARENT_PIN: "987" });
+    fresh.editorEnabled({ KIDBOARD_PARENT_PIN: "1234567890123" });
+    // Weak, but the editor is off (no binding, then no token): only the reason it is
+    // off, once each; never "the editor is on".
+    for (let i = 0; i < 3; i += 1) {
+      fresh.editorEnabled({ KIDBOARD_PARENT_PIN: "8642" });
+      fresh.editorEnabled({
+        KIDBOARD_PARENT_PIN: "8642",
+        KIDBOARD_DATA: testEnv.KIDBOARD_DATA,
+      });
+    }
+    // Weak and on: the weak warning, once.
+    for (let i = 0; i < 3; i += 1) {
+      expect(
+        fresh.editorEnabled({
+          KIDBOARD_PARENT_PIN: "8642",
+          KIDBOARD_DATA: testEnv.KIDBOARD_DATA,
+          KIDBOARD_ACCESS_TOKEN: ACCESS,
+        }),
+      ).toBe(true);
+    }
+    // A strong PIN, on: nothing more.
+    fresh.editorEnabled({
       KIDBOARD_PARENT_PIN: "975318642",
       KIDBOARD_DATA: testEnv.KIDBOARD_DATA,
+      KIDBOARD_ACCESS_TOKEN: ACCESS,
     });
     const lines = warn.mock.calls.map((args) => args.join(" "));
     expect(lines).toHaveLength(4);
-    expect(lines[0]).toContain("KIDBOARD_PARENT_PIN must be 6 to 12 digits");
-    expect(lines[1]).toContain("KIDBOARD_PARENT_PIN is too easy to guess");
-    expect(lines[2]).toContain("KIDBOARD_DATA is missing");
-    expect(lines[3]).toContain(
+    expect(lines[0]).toContain("KIDBOARD_PARENT_PIN must be 4 to 12 digits");
+    expect(lines[1]).toContain("KIDBOARD_DATA is missing");
+    expect(lines[2]).toContain(
       "KIDBOARD_ACCESS_TOKEN is not a valid token (32 to 256 characters",
     );
-    expect(lines.join("\n")).not.toMatch(/98765|975318642|654321/);
+    expect(lines[3]).toContain("KIDBOARD_PARENT_PIN is easy to guess");
+    expect(lines[3]).toContain("the editor is on");
+    expect(lines.slice(0, 3).join("\n")).not.toContain("the editor is on");
+    // Neither the PIN nor any digit (an example in the message could be the PIN).
+    expect(lines.join("\n")).not.toMatch(/\d{4}/);
+    expect(lines[3]).not.toMatch(/\d/);
   });
 });

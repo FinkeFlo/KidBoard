@@ -125,6 +125,8 @@ describe("demo API", () => {
       ),
     );
     const { token } = ok.json as { token: string };
+    // The demo PIN is a run: weak, as the worker would say (ADR-0017).
+    expect(ok.json).toMatchObject({ weakPin: true });
     expect(
       answer(
         api.handle(request({ path: "/api/parent/session", session: token })),

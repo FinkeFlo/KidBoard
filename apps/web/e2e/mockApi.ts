@@ -301,6 +301,7 @@ export async function mockBoard(
     requests: [],
     parent: {
       pin: MOCK_PARENT_PIN,
+      weakPin: false,
       failures: 0,
       lockedUntil: null,
       unlocks: [],
@@ -401,7 +402,7 @@ function withAppEntries(api: MockApi): unknown {
 export const MOCK_FEED_URL =
   "/api/feed.ics?token=TESTONLY-not-a-secret-feed-0123456789";
 
-/** Synthetic parent PIN of the mock (ADR-0013: 6-12 digits). */
+/** Synthetic parent PIN of the mock (ADR-0013, ADR-0017: 4-12 digits). */
 export const MOCK_PARENT_PIN = "246810";
 /** Synthetic session token the mock hands out (low entropy, not a real signature). */
 export const MOCK_PARENT_SESSION = "v1.0.TESTONLY-not-a-signature";
@@ -411,7 +412,10 @@ const MOCK_LOCKOUT_SECONDS = 15 * 60;
 
 /** State of the mocked parent lock (`/api/parent/*`), mutable during a test. */
 export interface MockParent {
+  /** The right PIN; any 4 to 12 digits (set a shorter one with {@link weakPin}). */
   pin: string;
+  /** Whether the unlock answer says `weakPin: true`, as the worker does for a weak PIN. */
+  weakPin: boolean;
   /** Wrong PINs since the last lockout or success. */
   failures: number;
   /** Lockout end (epoch ms, test runner clock) or `null`. */
@@ -475,7 +479,14 @@ function answerParent(
     }
     if (body?.pin === parent.pin) {
       parent.failures = 0;
-      return { status: 200, json: { token: MOCK_PARENT_SESSION, expiresAt } };
+      return {
+        status: 200,
+        json: {
+          token: MOCK_PARENT_SESSION,
+          expiresAt,
+          ...(parent.weakPin ? { weakPin: true } : {}),
+        },
+      };
     }
     parent.failures += 1;
     if (parent.failures >= MOCK_MAX_FAILURES) {

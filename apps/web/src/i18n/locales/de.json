@@ -135,7 +135,8 @@
     "editor": {
       "title": "Editor",
       "done": "Fertig",
-      "placeholder": "Hier lassen sich bald Termine anlegen und ändern."
+      "placeholder": "Hier lassen sich bald Termine anlegen und ändern.",
+      "weakPin": "Diese PIN ist leicht zu erraten. Sicherer ist eine zufällige PIN mit 6 oder mehr Ziffern – zu ändern als {{name}} in den Einstellungen des Workers."
     }
   },
   "editor": {

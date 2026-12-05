@@ -28,13 +28,14 @@ const T0 = Date.parse("2026-11-22T11:00:00Z");
 
 let fake: FakeFetch;
 
-/** The pencil and, while open, the PIN pad, with the real gate provider. */
+/** The pencil and, while open, the PIN pad or the editor, with the real gate provider. */
 function Gate(): React.JSX.Element {
   const { stage } = useParentGate();
   return (
     <>
       <ParentEntry />
       {stage === "pin" && <PinPad />}
+      {stage === "editor" && <EditorScreen />}
     </>
   );
 }
@@ -145,6 +146,62 @@ describe("parent gate flow (provider, pencil, PIN pad)", () => {
       vi.advanceTimersByTime(1000);
     });
     expect(screen.queryByTestId("pin-pad")).toBeNull();
+  });
+});
+
+describe("re-entry after Done (ADR-0017)", () => {
+  async function typePin(pin: string): Promise<void> {
+    for (const digit of pin) {
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: digit,
+      });
+    }
+    await act(async () => {
+      fireEvent.keyDown(document.activeElement ?? document.body, {
+        key: "Enter",
+      });
+      await vi.runOnlyPendingTimersAsync();
+    });
+  }
+
+  function done(): void {
+    fireEvent.click(
+      screen.getByRole("button", { name: en.parent.editor.done }),
+    );
+  }
+
+  it("a hold within a minute of the unlock opens the editor without the PIN pad; later the pad asks again", async () => {
+    fake.setReplies("/api/parent/unlock", {
+      status: 200,
+      body: {
+        token: "v1.0.TESTONLY-not-a-signature",
+        expiresAt: new Date(T0 + 15 * 60_000).toISOString(),
+        weakPin: true,
+      },
+    });
+    renderGate();
+    holdKey("Enter");
+    await typePin("1234");
+    expect(screen.getByTestId("editor-screen")).toBeInTheDocument();
+    // A 4-digit run is weak: the editor says so.
+    expect(screen.getByTestId("weak-pin-hint")).toBeInTheDocument();
+    done();
+    expect(screen.queryByTestId("editor-screen")).toBeNull();
+    expect(pencil()).toHaveFocus();
+
+    // The 2 s hold stays; then straight into the editor.
+    holdKey("Enter");
+    expect(screen.queryByTestId("pin-pad")).toBeNull();
+    expect(screen.getByTestId("editor-screen")).toBeInTheDocument();
+    expect(fake.calls).toHaveLength(1);
+    done();
+
+    act(() => {
+      vi.setSystemTime(T0 + 61_000);
+    });
+    holdKey("Enter");
+    expect(screen.getByTestId("pin-pad")).toBeInTheDocument();
+    expect(screen.queryByTestId("editor-screen")).toBeNull();
   });
 });
 

@@ -18,6 +18,7 @@ export function fakeGate(overrides: Partial<ParentGate> = {}): ParentGate {
     unlock: vi.fn(() => Promise.resolve({ kind: "unlocked" as const })),
     lock: vi.fn(),
     close: vi.fn(),
+    forget: vi.fn(),
     entryRef: { current: null },
     ...overrides,
   };

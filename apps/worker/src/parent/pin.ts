@@ -2,16 +2,23 @@ import type { Env } from "../env";
 import { secretTokenStatus } from "../http/secretToken";
 import { logWarn } from "../log";
 
-/** ADR-0013: the parent PIN is 6 to 12 ASCII digits. */
-const PIN_RE = /^[0-9]{6,12}$/;
+/** ADR-0013 as amended by ADR-0017: the parent PIN is 4 to 12 ASCII digits. */
+const PIN_RE = /^[0-9]{4,12}$/;
 
-export type ParentPinStatus = "unset" | "invalid" | "trivial" | "valid";
+/** ADR-0017: PINs shorter than this are weak (allowed, with a warning). */
+const STRONG_PIN_MIN_LENGTH = 6;
 
 /**
- * A PIN made of one repeated digit (`000000`) or a run that rises or falls by one per
- * digit (`123456`, `987654`) is guessed first by anyone, so it is refused.
+ * `weak`: allowed, but easy to guess (ADR-0017): the editor stays on with a warning in
+ * the log and in the editor.
  */
-function isTrivialPin(pin: string): boolean {
+export type ParentPinStatus = "unset" | "invalid" | "weak" | "valid";
+
+/**
+ * A PIN made of one repeated digit (`0000`) or a run that rises or falls by one per digit
+ * (`1234`, `987654`) is guessed first by anyone.
+ */
+function isRepeatOrRun(pin: string): boolean {
   const step = pin.charCodeAt(1) - pin.charCodeAt(0);
   if (Math.abs(step) > 1) {
     return false;
@@ -25,10 +32,11 @@ function isTrivialPin(pin: string): boolean {
 }
 
 /**
- * Classifies `KIDBOARD_PARENT_PIN` (ADR-0013). Unset or empty → `unset`; anything other
- * than 6-12 ASCII digits (so also the `.dev.vars.example` template value) → `invalid`;
- * a repeated digit or a rising/falling run → `trivial` (both fail closed). The value is
- * taken as is (no trimming), exactly as it will be compared.
+ * Classifies `KIDBOARD_PARENT_PIN` (ADR-0013, ADR-0017). Unset or empty → `unset`;
+ * anything other than 4-12 ASCII digits (so also the `.dev.vars.example` template value)
+ * → `invalid` (fail closed); fewer than 6 digits, one repeated digit or a rising/falling
+ * run → `weak` (allowed, with a warning). The value is taken as is (no trimming), exactly
+ * as it will be compared.
  */
 export function parentPinStatus(raw: string | undefined): ParentPinStatus {
   if (raw === undefined || raw === "") {
@@ -37,27 +45,30 @@ export function parentPinStatus(raw: string | undefined): ParentPinStatus {
   if (!PIN_RE.test(raw)) {
     return "invalid";
   }
-  return isTrivialPin(raw) ? "trivial" : "valid";
+  return raw.length < STRONG_PIN_MIN_LENGTH || isRepeatOrRun(raw)
+    ? "weak"
+    : "valid";
 }
 
-/** Last logged misconfiguration, so each one is logged once per isolate. */
-let warnedAbout: string | undefined;
+/** Misconfigurations already logged in this isolate: each one is logged once. */
+const warned = new Set<string>();
 
 function warnOnce(key: string, message: string): void {
-  if (warnedAbout !== key) {
-    warnedAbout = key;
+  if (!warned.has(key)) {
+    warned.add(key);
     logWarn(message);
   }
 }
 
 /**
  * Whether the parent editor (and with it the app sources on the board and the phone
- * feed) is available (ADR-0013, ADR-0014): only with the D1 binding `KIDBOARD_DATA`, a
- * valid `KIDBOARD_PARENT_PIN` and a valid access token `KIDBOARD_ACCESS_TOKEN` (fail closed:
- * without the token anyone who finds the URL could try PINs and the lockout would
- * lock the parents out). A set but unusable PIN, or a valid PIN without the binding or
- * the token, logs a configuration warning (never the PIN or the token). The read-only
- * board does not depend on this.
+ * feed) is available (ADR-0013, ADR-0014, ADR-0017): only with the D1 binding
+ * `KIDBOARD_DATA`, a usable `KIDBOARD_PARENT_PIN` (valid or weak) and a valid access
+ * token `KIDBOARD_ACCESS_TOKEN` (fail closed: without the token anyone who finds the URL
+ * could try PINs and the lockout would lock the parents out). A set but unusable PIN, a
+ * weak PIN, or a PIN without the binding or the token logs a configuration warning once
+ * per isolate (never the PIN, the token or an example that could be the PIN). The
+ * read-only board does not depend on this.
  */
 export function editorEnabled(
   env: Pick<
@@ -69,14 +80,7 @@ export function editorEnabled(
   if (status === "invalid") {
     warnOnce(
       "invalid-pin",
-      "KIDBOARD_PARENT_PIN must be 6 to 12 digits (not the template value); the editor stays off",
-    );
-    return false;
-  }
-  if (status === "trivial") {
-    warnOnce(
-      "trivial-pin",
-      "KIDBOARD_PARENT_PIN is too easy to guess (one repeated digit or a run like 123456); choose another PIN, the editor stays off",
+      "KIDBOARD_PARENT_PIN must be 4 to 12 digits (not the template value); the editor stays off",
     );
     return false;
   }
@@ -96,6 +100,13 @@ export function editorEnabled(
       "KIDBOARD_PARENT_PIN is set but KIDBOARD_ACCESS_TOKEN is not a valid token (32 to 256 characters of A-Z, a-z, 0-9, _ or -); the editor and the phone feed stay off",
     );
     return false;
+  }
+  if (status === "weak") {
+    // Only once the editor is really on, so the log never contradicts itself.
+    warnOnce(
+      "weak-pin",
+      "KIDBOARD_PARENT_PIN is easy to guess (fewer than six digits, one repeated digit or a rising or falling run); the editor is on, but a longer random PIN is safer",
+    );
   }
   return true;
 }

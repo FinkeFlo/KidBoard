@@ -16,7 +16,7 @@ import type { WeatherSettings } from "../weather/setting";
 import type { WeatherService } from "../weather/weather";
 import { IMPORT_ROUTE, registerEditorRoutes } from "./editorRoutes";
 import { clearFailures, recordFailure, reserveAttempt } from "./lockout";
-import { editorEnabled } from "./pin";
+import { editorEnabled, parentPinStatus } from "./pin";
 import {
   type ParentEnv,
   requireParentSession,
@@ -66,7 +66,9 @@ function isoSeconds(epochSeconds: number): string {
  * * every path: editor off (`editorEnabled`: no D1 binding, no valid PIN or no access
  *   token) → 404 `not_found`; bodies over {@link MAX_PARENT_BODY_BYTES} → 413
  *   `payload_too_large`;
- * * `POST /unlock` `{ pin }` → `{ token, expiresAt }` (15 min); wrong PIN → 403
+ * * `POST /unlock` `{ pin }` → `{ token, expiresAt }` (15 min), plus `weakPin: true` when
+ *   the configured PIN is weak (ADR-0017; only here, behind the right PIN, never in
+ *   `/api/config` or any answer without a session); wrong PIN → 403
  *   `wrong_pin` with `attemptsLeft`; every 5th wrong PIN since the last right PIN and
  *   every request during the following lockout (15 min, doubling per repeated lockout, at most 2 h)
  *   → 429 `parent_lockout` with `Retry-After`. Each attempt is reserved against the
@@ -161,7 +163,12 @@ export function parentRoutes(options: ParentRoutesOptions): ParentRoutes {
     }
     const expiresAt = nowSeconds() + SESSION_TTL_SECONDS;
     const token = await signSession(await keys.key(db, expected), expiresAt);
-    return c.json({ token, expiresAt: isoSeconds(expiresAt) });
+    // ADR-0017: only someone who typed the right PIN learns that it is weak.
+    return c.json({
+      token,
+      expiresAt: isoSeconds(expiresAt),
+      ...(parentPinStatus(expected) === "weak" ? { weakPin: true } : {}),
+    });
   });
 
   app.get("/session", requireSession, (c) =>

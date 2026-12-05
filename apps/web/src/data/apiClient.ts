@@ -87,8 +87,11 @@ export interface AgendaRange {
  * (401 access token, 404 editor off, network, timeout, …) is thrown as {@link ApiError}.
  */
 export type ParentUnlockResult =
-  /** Session token and its expiry (epoch ms, server clock). */
-  | { kind: "unlocked"; token: string; expiresAt: number }
+  /**
+   * Session token, its expiry (epoch ms, server clock) and whether the configured PIN
+   * is weak (ADR-0017: `weakPin: true` in the body; `false` when absent).
+   */
+  | { kind: "unlocked"; token: string; expiresAt: number; weakPin: boolean }
   /** 403 `wrong_pin`. */
   | { kind: "wrong-pin"; attemptsLeft: number }
   /** 429 `parent_lockout`; seconds from `Retry-After` (fallback: body, then 15 min). */
@@ -258,6 +261,9 @@ const InstantSchema = DateTimeStringSchema.transform((value) =>
 const UnlockOkSchema = z.object({
   token: z.string().min(1),
   expiresAt: InstantSchema,
+  // ADR-0017: `true` when the configured PIN is easy to guess; absent otherwise. Any
+  // boolean is accepted, so a stray `false` never turns a right PIN into a failure.
+  weakPin: z.boolean().optional(),
 });
 const WrongPinSchema = z.object({
   error: z.literal("wrong_pin"),
@@ -458,6 +464,7 @@ export function createApiClient(options: ApiClientOptions = {}): ApiClient {
           kind: "unlocked",
           token: body.token,
           expiresAt: body.expiresAt,
+          weakPin: body.weakPin === true,
         };
       }
       case 403: {

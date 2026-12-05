@@ -36,8 +36,9 @@ export interface Env {
    */
   KIDBOARD_DATA?: D1Database;
   /**
-   * Parent PIN for the editor (ADR-0013): 6 to 12 digits. Unset, invalid or the
-   * template value → the editor is off.
+   * Parent PIN for the editor (ADR-0013, ADR-0017): 4 to 12 digits. Unset, invalid or the
+   * template value → the editor is off; a weak PIN (fewer than 6 digits, one repeated
+   * digit, a run) is allowed with a warning.
    */
   KIDBOARD_PARENT_PIN?: string;
   /**

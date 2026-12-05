@@ -394,6 +394,9 @@ describe("Editor: new entries", () => {
     await save();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(en.editor.error.locked);
+    // ADR-0017: the gate learns at once that this session is dead (no re-entry with it).
+    expect(h.gate.forget).toHaveBeenCalledWith(SESSION);
+    expect(h.gate.forget).toHaveBeenCalledTimes(1);
     await user.click(
       within(alert).getByRole("button", {
         name: en.editor.action.unlockAgain,

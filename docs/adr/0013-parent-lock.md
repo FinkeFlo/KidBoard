@@ -3,7 +3,8 @@
 - Status: accepted
 - Date: 2026-11-23
 - Amended by: [ADR-0016](0016-weather-setting-in-d1.md) (the parent CORS set also allows
-  `PUT`, for `PUT /api/parent/weather`)
+  `PUT`, for `PUT /api/parent/weather`); [ADR-0017](0017-short-pin-and-reentry.md) (PIN of
+  4 to 12 digits, weak PINs allowed with a warning, one-minute re-entry after "Done")
 
 ## Context
 The editor (ADR-0014) runs on the same wall tablet the children use. Children aged 3–8
@@ -27,6 +28,9 @@ Option 1.
   digits such as `123456`) → the editor stays off and the worker logs a configuration
   warning naming the reason (fail closed). Docs and `.dev.vars.example` say so, and advise
   against birthdays and other dates.
+  *Superseded by ADR-0017:* 4 to 12 digits; a PIN under 6 digits, a repeated digit or a
+  run is *weak* and keeps the editor on with a warning (log, and the editor after a right
+  PIN); only other lengths, non-digits and the template value keep it off.
 * **Access token required:** the editor (and with it the app entries on the board and
   the phone feed) is on only when `KIDBOARD_ACCESS_TOKEN` is valid too (32 to 256 characters of
   `A-Z a-z 0-9 _ -`, not the template value). Without it anyone who finds the URL could try PINs and run the
@@ -72,14 +76,18 @@ Option 1.
   as the fullscreen control), then a PIN pad. The session lives in memory only (not in
   localStorage); the editor locks itself after 3 minutes without a touch, when the tab is
   hidden, and on "Done"; the board's auto-return does not run while the editor is open.
+  *Amended by ADR-0017:* "Done" (and Cancel, Escape) keeps the session in memory for
+  re-entry until 60 seconds after the unlock; every other lock still drops it.
 
 ## Consequences
 * A random 6-digit PIN with 5 tries per lockout, the lockout doubling from 15 minutes up
   to 2 hours, is years of expected online guessing even with a stolen access token (about
   60 tries a day once the cap is reached; spreading tries over time gains nothing, since
   wrong PINs do not age out); acceptable for a family calendar. Trivial PINs are refused
-  at start for that reason. A right PIN resets the count, which helps only someone who
-  already knows the PIN.
+  at start for that reason. *Superseded by ADR-0017:* trivial (weak) PINs are allowed
+  with a warning; the guessing times for 4 digits and the weak class are recomputed
+  there. A right PIN resets the count, which helps only someone who already knows the
+  PIN.
 * Because wrong PINs do not age out, stray ones add up until the next right PIN: four
   old typos (or a child's taps) plus one more lock the editor for 15 minutes. Accepted:
   the parent sees the attempts left on the PIN pad, and every right PIN clears them.

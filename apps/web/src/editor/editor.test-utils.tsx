@@ -123,7 +123,11 @@ export function renderEditor(
   const queryClient = createQueryClient({ retry: false, onUnauthorized });
   const gate = fakeGate({
     stage: "editor",
-    session: { token: SESSION, lockAt: Number.MAX_SAFE_INTEGER },
+    session: {
+      token: SESSION,
+      lockAt: Number.MAX_SAFE_INTEGER,
+      weakPin: false,
+    },
     ...options.gate,
   });
   const Wrapper = dataWrapper(
@@ -141,7 +145,10 @@ export function renderEditor(
   const view = render(ui(gate));
   const unlockAs = (token: string): void => {
     view.rerender(
-      ui({ ...gate, session: { token, lockAt: Number.MAX_SAFE_INTEGER } }),
+      ui({
+        ...gate,
+        session: { token, lockAt: Number.MAX_SAFE_INTEGER, weakPin: false },
+      }),
     );
   };
   return {

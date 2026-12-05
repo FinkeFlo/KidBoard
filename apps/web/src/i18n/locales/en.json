@@ -135,7 +135,8 @@
     "editor": {
       "title": "Editor",
       "done": "Done",
-      "placeholder": "Entries can be added and changed here soon."
+      "placeholder": "Entries can be added and changed here soon.",
+      "weakPin": "This PIN is easy to guess. For more safety, choose a random PIN of 6 or more digits and set it as {{name}} in the worker settings."
     }
   },
   "editor": {

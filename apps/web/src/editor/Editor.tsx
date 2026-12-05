@@ -6,7 +6,7 @@ import type {
   PublicConfig,
 } from "@kidboard/shared";
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { type ApiClient, useConfig } from "../data";
@@ -40,6 +40,7 @@ import type { EditorFailure } from "./failure";
 import { MealCopySection } from "./MealCopySection";
 import { MealForm, type TakenMeal } from "./MealForm";
 import { Toast } from "./Notice";
+import { reportSessionRejections } from "./sessionRejection";
 import { TID } from "./testIds";
 import { DialogTrackerContext } from "./ui";
 import { useBackup } from "./useBackup";
@@ -56,10 +57,15 @@ import { useMealCopy } from "./useMealCopy";
  */
 export function Editor(): React.JSX.Element | null {
   const config = useConfig().data;
-  const { session } = useParentGate();
+  const { session, forget } = useParentGate();
   const today = useToday(config?.timeZone);
   const format = useFormatContext(config?.timeZone ?? "UTC");
-  const api = useApiClient();
+  const client = useApiClient();
+  // ADR-0017: a session the worker rejects is never kept for re-entry.
+  const api = useMemo(
+    () => reportSessionRejections(client, forget),
+    [client, forget],
+  );
   if (config === undefined || today === undefined || session === null) {
     return null;
   }

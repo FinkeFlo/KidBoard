@@ -17,8 +17,10 @@ import {
 import {
   PARENT_IDLE_LOCK_MS,
   PARENT_IDLE_WARNING_MS,
+  PARENT_REENTRY_MS,
   PARENT_SESSION_TTL_MS,
   type UnlockOutcome,
+  useLockWhenEditorOff,
   useParentGate,
 } from "./parentGate";
 import { ParentGateProvider } from "./ParentGateProvider";
@@ -100,6 +102,7 @@ describe("ParentGateProvider", () => {
     expect(result.current.session).toEqual({
       token: SESSION,
       lockAt: T0 + PARENT_SESSION_TTL_MS,
+      weakPin: false,
     });
     expect(storage).not.toHaveBeenCalled();
     storage.mockRestore();
@@ -368,6 +371,327 @@ describe("ParentGateProvider", () => {
       });
       expect(vi.getTimerCount()).toBe(0);
     });
+  });
+});
+
+describe("ParentGateProvider re-entry (ADR-0017)", () => {
+  type GateResult = { current: ReturnType<typeof useParentGate> };
+
+  async function unlocked(
+    reply: typeof UNLOCKED = UNLOCKED,
+  ): Promise<GateResult> {
+    fake.setReplies("/api/parent/unlock", reply);
+    const { result } = renderGate();
+    act(() => {
+      result.current.openPin();
+    });
+    await unlockWith(result);
+    expect(result.current.stage).toBe("editor");
+    return result;
+  }
+
+  function at(gate: GateResult, ms: number, action: "close" | "openPin"): void {
+    act(() => {
+      vi.setSystemTime(T0 + ms);
+      gate.current[action]();
+    });
+  }
+
+  it("after Done inside the window, the next hold opens the editor with the same session and a fresh idle time", async () => {
+    const storage = vi.spyOn(Storage.prototype, "setItem");
+    const gate = await unlocked();
+    const session = gate.current.session;
+    at(gate, 50_000, "close");
+    expect(gate.current.stage).toBe("closed");
+    // Nothing of the kept session is handed out on the board.
+    expect(gate.current.session).toBeNull();
+    // Only the one-shot eviction of the kept session runs (no tick while closed).
+    expect(vi.getTimerCount()).toBe(1);
+    at(gate, 55_000, "openPin");
+    expect(gate.current.stage).toBe("editor");
+    expect(gate.current.session).toBe(session);
+    expect(fake.calls.filter((c) => c.url.endsWith("/unlock"))).toHaveLength(1);
+    // Kept and reopened in memory only, never in storage.
+    expect(storage).not.toHaveBeenCalled();
+    storage.mockRestore();
+    // The idle time starts again at the re-entry, not at the unlock.
+    act(() => {
+      vi.advanceTimersByTime(PARENT_IDLE_LOCK_MS - 1000);
+    });
+    expect(gate.current.stage).toBe("editor");
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    expect(gate.current.stage).toBe("closed");
+    // The idle lock forgot it although the session itself is still valid.
+    act(() => {
+      gate.current.openPin();
+    });
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("counts the 60 s from the unlock, not from closing: re-entering does not extend it", async () => {
+    const gate = await unlocked();
+    at(gate, 20_000, "close");
+    at(gate, 30_000, "openPin");
+    expect(gate.current.stage).toBe("editor");
+    at(gate, 50_000, "close");
+    at(gate, PARENT_REENTRY_MS - 1, "openPin");
+    expect(gate.current.stage).toBe("editor");
+    at(gate, PARENT_REENTRY_MS - 1, "close");
+    at(gate, PARENT_REENTRY_MS, "openPin");
+    expect(gate.current.stage).toBe("pin");
+    expect(gate.current.session).toBeNull();
+  });
+
+  it("drops the kept session after 60 s of real time even when the wall clock steps back", async () => {
+    const gate = await unlocked();
+    at(gate, 10_000, "close");
+    // NTP or a manual change moves the clock 5 minutes back after Done.
+    act(() => {
+      vi.setSystemTime(T0 - 5 * 60_000);
+    });
+    act(() => {
+      vi.advanceTimersByTime(PARENT_REENTRY_MS);
+    });
+    // By the clock this is still "inside" the window, but the timer has evicted it.
+    expect(Date.now()).toBeLessThan(T0 + PARENT_REENTRY_MS);
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      gate.current.openPin();
+    });
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("evicts the kept session at the end of the window, also without a hold", async () => {
+    const gate = await unlocked();
+    at(gate, 10_000, "close");
+    act(() => {
+      vi.advanceTimersByTime(PARENT_REENTRY_MS - 10_000 - 1);
+    });
+    expect(vi.getTimerCount()).toBe(1);
+    act(() => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(vi.getTimerCount()).toBe(0);
+    act(() => {
+      gate.current.openPin();
+    });
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("keeps nothing when Done comes after the window", async () => {
+    const gate = await unlocked();
+    act(() => {
+      vi.advanceTimersByTime(PARENT_REENTRY_MS + 1000);
+    });
+    act(() => {
+      gate.current.close();
+    });
+    act(() => {
+      gate.current.openPin();
+    });
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("a new unlock starts a new window", async () => {
+    const second = "v1.1795000900.TESTONLY-second-signature";
+    fake.setReplies("/api/parent/unlock", UNLOCKED, {
+      status: 200,
+      body: { ...UNLOCKED.body, token: second },
+    });
+    const { result } = renderGate();
+    act(() => {
+      result.current.openPin();
+    });
+    await unlockWith(result);
+    at(result, 61_000, "close");
+    at(result, 61_000, "openPin");
+    expect(result.current.stage).toBe("pin");
+    await unlockWith(result);
+    at(result, 61_000 + 59_000, "close");
+    at(result, 61_000 + 59_000, "openPin");
+    expect(result.current.session?.token).toBe(second);
+  });
+
+  it.each([
+    [
+      "the idle lock",
+      (gate: GateResult) => {
+        act(() => {
+          vi.advanceTimersByTime(PARENT_IDLE_LOCK_MS);
+        });
+        expect(gate.current.stage).toBe("closed");
+      },
+    ],
+    [
+      "a hidden tab",
+      () => {
+        act(() => {
+          setVisibility("hidden");
+        });
+      },
+    ],
+    [
+      "lock() (editor off, access token wiped)",
+      (gate: GateResult) => {
+        act(() => {
+          gate.current.lock();
+        });
+      },
+    ],
+  ] as const)(
+    "%s while the editor is open forgets the session",
+    async (_, forgetting) => {
+      const gate = await unlocked();
+      forgetting(gate);
+      expect(gate.current.stage).toBe("closed");
+      act(() => {
+        setVisibility("visible");
+        gate.current.openPin();
+      });
+      expect(gate.current.stage).toBe("pin");
+      expect(gate.current.session).toBeNull();
+    },
+  );
+
+  it("a hidden tab after Done forgets the kept session; a visible one does not", async () => {
+    const gate = await unlocked();
+    at(gate, 10_000, "close");
+    act(() => {
+      setVisibility("visible");
+    });
+    at(gate, 11_000, "openPin");
+    expect(gate.current.stage).toBe("editor");
+    at(gate, 12_000, "close");
+    act(() => {
+      setVisibility("hidden");
+    });
+    act(() => {
+      setVisibility("visible");
+    });
+    at(gate, 13_000, "openPin");
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("lock() after Done (the editor turned off or the token wiped) forgets the kept session", async () => {
+    const gate = await unlocked();
+    at(gate, 10_000, "close");
+    act(() => {
+      gate.current.lock();
+    });
+    at(gate, 11_000, "openPin");
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  it("an ended session is not reopened, even inside the window", async () => {
+    // The worker's session ends 30 s after the unlock (a plausible expiry on this clock).
+    const gate = await unlocked({
+      status: 200,
+      body: { token: SESSION, expiresAt: new Date(T0 + 30_000).toISOString() },
+    });
+    at(gate, 10_000, "close");
+    at(gate, 30_000, "openPin");
+    expect(gate.current.stage).toBe("pin");
+  });
+
+  describe("a session the worker rejected (forget)", () => {
+    it("is not kept by Done or the in-editor pad's Cancel", async () => {
+      const gate = await unlocked();
+      act(() => {
+        gate.current.forget(SESSION);
+      });
+      // The open editor stays (its own PIN pad renews the session).
+      expect(gate.current.stage).toBe("editor");
+      expect(gate.current.session?.token).toBe(SESSION);
+      at(gate, 10_000, "close");
+      at(gate, 11_000, "openPin");
+      expect(gate.current.stage).toBe("pin");
+      expect(gate.current.session).toBeNull();
+    });
+
+    it("drops a kept session at once", async () => {
+      const gate = await unlocked();
+      at(gate, 10_000, "close");
+      act(() => {
+        gate.current.forget(SESSION);
+      });
+      at(gate, 11_000, "openPin");
+      expect(gate.current.stage).toBe("pin");
+    });
+
+    it("of another token leaves the kept session alone", async () => {
+      const gate = await unlocked();
+      at(gate, 10_000, "close");
+      act(() => {
+        gate.current.forget("v1.0.TESTONLY-some-older-session");
+      });
+      at(gate, 11_000, "openPin");
+      expect(gate.current.stage).toBe("editor");
+    });
+
+    it("a new unlock after the rejection is kept again", async () => {
+      const renewed = "v1.1795000900.TESTONLY-renewed-signature";
+      fake.setReplies("/api/parent/unlock", UNLOCKED, {
+        status: 200,
+        body: { ...UNLOCKED.body, token: renewed },
+      });
+      const { result } = renderGate();
+      act(() => {
+        result.current.openPin();
+      });
+      await unlockWith(result);
+      act(() => {
+        result.current.forget(SESSION);
+      });
+      // The editor's PIN pad: a right PIN renews the session in place.
+      await unlockWith(result);
+      expect(result.current.session?.token).toBe(renewed);
+      at(result, 10_000, "close");
+      at(result, 11_000, "openPin");
+      expect(result.current.session?.token).toBe(renewed);
+    });
+  });
+
+  it("carries the worker's weakPin flag on the session", async () => {
+    const gate = await unlocked({
+      status: 200,
+      body: { ...UNLOCKED.body, weakPin: true } as typeof UNLOCKED.body,
+    });
+    expect(gate.current.session?.weakPin).toBe(true);
+  });
+
+  it("useLockWhenEditorOff forgets a kept session too, and closes an open gate", async () => {
+    fake.setReplies("/api/parent/unlock", UNLOCKED, UNLOCKED);
+    const api = createApiClient({ fetch: fake.fetch, token: TEST_TOKEN });
+    function Wrapper({ children }: { children: ReactNode }): ReactNode {
+      return createElement(
+        ApiClientContext,
+        { value: api },
+        createElement(ParentGateProvider, null, children),
+      );
+    }
+    const { result, rerender } = renderHook(
+      ({ editor }: { editor: boolean }) => {
+        useLockWhenEditorOff(editor);
+        return useParentGate();
+      },
+      { wrapper: Wrapper, initialProps: { editor: true } },
+    );
+    act(() => {
+      result.current.openPin();
+    });
+    await unlockWith(result);
+    at(result, 10_000, "close");
+    // The access token was wiped after a 401 (the config is gone): editor off.
+    rerender({ editor: false });
+    rerender({ editor: true });
+    at(result, 11_000, "openPin");
+    expect(result.current.stage).toBe("pin");
+    await unlockWith(result);
+    expect(result.current.stage).toBe("editor");
+    rerender({ editor: false });
+    expect(result.current.stage).toBe("closed");
   });
 });
 

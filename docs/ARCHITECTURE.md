@@ -276,7 +276,8 @@ on read; a corrupt row is skipped and logged by failure type only. Every write
 change stamp `kb_meta.entries_stamp` (a random UUID, `entries/stamp.ts`) in the same
 `db.batch` as the write itself: one transaction, so a committed write always comes with a
 new stamp (a refused one may bump it too, which only costs a cache rebuild). `/api/config`
-reports `editor: true` only with the binding, a valid `KIDBOARD_PARENT_PIN` and a valid
+reports `editor: true` only with the binding, a usable `KIDBOARD_PARENT_PIN` (valid or weak,
+ADR-0017) and a valid
 `KIDBOARD_ACCESS_TOKEN` (`editorEnabled` in `apps/worker/src/parent/pin.ts`; fail closed,
 rules in ADR-0013 and [CONFIG.md](CONFIG.md#secrets-and-environment-variables): otherwise a
 configuration warning, and the editor, the app sources on the board and the phone feed
@@ -321,7 +322,8 @@ rules, the session token and the lockout are in [ADR-0013](adr/0013-parent-lock.
 exact routes, status codes and storage keys are in the doc comments of the source files:
 
 * `parent/routes.ts`: editor off → every `/api/parent/*` is `404`; the 16 KB body limit;
-  `POST /unlock`, `GET /session`, `GET /feed`. If deleting the attempt rows after a right
+  `POST /unlock` (its 200 body alone carries `weakPin: true` for a weak PIN, ADR-0017),
+  `GET /session`, `GET /feed`. If deleting the attempt rows after a right
   PIN fails, the session is still issued and the delete is retried once past the response.
 * `parent/session.ts`: the signed session token (key derived from a random server secret
   in D1 `kb_meta` and the PIN, so a new PIN or a new database ends every session) and
@@ -394,17 +396,23 @@ same sub-app (editor-off `404`, 16 KB limit, `403 parent_locked`), shapes in
 
 **Web gate (T-44).** `apps/web/src/parent/`: with `config.editor` the nav rail shows a
 quiet pencil (`ParentEntry`, 64 px) that opens the PIN pad only after a 2 s pointer,
-Enter or Space hold (ring after 0.3 s, so short taps show nothing). The PIN pad takes at
-most 12 digits and listens to the keyboard on the document while open (typing and
+Enter or Space hold (ring after 0.3 s, so short taps show nothing). The PIN pad takes 4 to
+12 digits and listens to the keyboard on the document while open (typing and
 Escape keep working when a disabled key dropped the focus; Enter on a focused digit key
 submits). `ParentGateProvider` holds
 `closed → pin → editor` and the session token in React state only; `unlock` uses
 `ApiClient.unlockParent` (same access token as the board, but no TanStack query, so a
 403/429/401 never runs the board's 401 wipe). It locks on "Done"/cancel, when the tab is
 hidden, after 3 min without input and at the session end (a 1 s tick compares
-`Date.now()`, so sleeping timers cannot delay it); 30 s before the idle lock a calm
-"locking soon" banner (`IdleWarning`, assertive live region) offers "Keep editing". A
-late unlock answer is discarded.
+`Date.now()`, so sleeping timers cannot delay it). Only the parent's own close ("Done",
+Cancel, Escape) keeps the session in state for re-entry until 60 s after the unlock
+(ADR-0017; a one-shot timer evicts it then, so a wall-clock step back cannot extend
+it): a hold within that time goes straight to the editor with a fresh idle time;
+every other lock, a hidden tab and `useLockWhenEditorOff` drop it, and the editor reports
+every 403 `parent_locked` to `gate.forget(token)` (`editor/sessionRejection.ts`), so a
+rejected session is never reopened. With `weakPin` the editor screen shows a calm note.
+30 s before the idle lock a calm "locking soon" banner (`IdleWarning`, assertive live
+region) offers "Keep editing". A late unlock answer is discarded.
 A lockout (`Retry-After`) is remembered in memory and shown as minutes left. While open
 the board is `inert` and its auto-return is paused. `EditorScreen` is the shell T-45 fills.
 

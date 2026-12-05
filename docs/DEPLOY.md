@@ -20,8 +20,9 @@ You need:
    Without a valid one the API refuses every request, so your calendar is never public by
    accident. Allowed length and characters, and the opt-in for a deliberately public board:
    [CONFIG.md](CONFIG.md#secrets-and-environment-variables).
-3. A **parent PIN** of 6 to 12 digits for the editor, not easy to guess (no birthdays). Which
-   PINs are refused and how wrong PINs lock the editor:
+3. A **parent PIN** of 4 to 12 digits for the editor. Short or easy ones (`1234`) work, but
+   the editor warns that they are easy to guess; 6 or more random digits are safer (no
+   birthdays). Which PINs are refused or weak and how wrong PINs lock the editor:
    [CONFIG.md](CONFIG.md#secrets-and-environment-variables).
 4. Your **settings** (`KIDBOARD_CONFIG`) as **one line of JSON**: children, time zone, ...
    The deploy form pre-fills an example with two children and no calendars. All options are

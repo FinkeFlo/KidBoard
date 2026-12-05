@@ -1043,13 +1043,23 @@ describe("GET /api/config", () => {
       false,
     ],
     [
-      "the D1 binding and a 5-digit PIN",
+      "the D1 binding and a 3-digit PIN",
       {
         ...ACCESS,
         KIDBOARD_DATA: testEnv.KIDBOARD_DATA,
-        KIDBOARD_PARENT_PIN: "13579",
+        KIDBOARD_PARENT_PIN: "135",
       },
       false,
+    ],
+    [
+      // ADR-0017: weak PINs keep the editor on; the config never says they are weak.
+      "the D1 binding, a weak 4-digit PIN and an access token",
+      {
+        ...ACCESS,
+        KIDBOARD_DATA: testEnv.KIDBOARD_DATA,
+        KIDBOARD_PARENT_PIN: "1234",
+      },
+      true,
     ],
     [
       "the D1 binding and a valid PIN but no access token (fail closed)",
@@ -1082,7 +1092,10 @@ describe("GET /api/config", () => {
       baseEnv(overrides),
     );
     expect(response.status).toBe(200);
-    const body = await response.json<Record<string, unknown>>();
+    const text = await response.text();
+    // ADR-0017: whether the PIN is weak is told only behind the right PIN.
+    expect(text).not.toMatch(/weak/i);
+    const body = JSON.parse(text) as Record<string, unknown>;
     if (expected) {
       expect(body.editor).toBe(true);
     } else {

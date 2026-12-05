@@ -85,8 +85,9 @@ KidBoard into your account. No GitHub account? The terminal way in
    - `KIDBOARD_ACCESS_TOKEN`: a random string, e.g. from `openssl rand -hex 32`. It is
      required: without a valid one the API refuses everything. It protects your data and is
      needed for the editor.
-   - `KIDBOARD_PARENT_PIN`: 6 to 12 digits that are not easy to guess (no birthdays); unlocks
-     the editor.
+   - `KIDBOARD_PARENT_PIN`: 4 to 12 digits; unlocks the editor. An easy one (`1234`) works,
+     but the editor then warns that it is easy to guess; 6 or more random digits are safer
+     (no birthdays).
    - `KIDBOARD_CONFIG`: your children (name, colour, emoji) and time zone as one line of
      JSON. Change the example names. Replace every `REPLACE_ME`.
 
@@ -123,9 +124,10 @@ update; otherwise the board may answer with an error (`KB-500`) or the editor st
 2. **Child colours.** In `KIDBOARD_CONFIG` only `child-1` ... `child-6` or hex (`#rgb`,
    `#rrggbb`) are valid; a name like `"red"` or `rgb(...)` makes the whole configuration
    invalid. Change them, e.g. `"red"` to `"#cc0000"`.
-3. **PIN.** A PIN that is too easy to guess, such as a run like `123456`, switches the
-   editor off (the log says why;
-   [rules](docs/CONFIG.md#secrets-and-environment-variables)). Choose another PIN.
+3. **PIN.** 4 to 12 digits; other values switch the editor off (the log says why). An easy
+   PIN, such as `1234` or a run like `123456`, now keeps the editor on, with a warning in
+   the log and in the editor
+   ([rules](docs/CONFIG.md#secrets-and-environment-variables)).
 4. **Embedding.** Other sites can no longer embed the board in a frame (for example a Home
    Assistant dashboard). Add the dashboard's address to `FRAME_ANCESTORS` in
    `apps/web/headers/staticHeaders.ts`, see [docs/DEPLOY.md](docs/DEPLOY.md).
@@ -144,7 +146,8 @@ Step by step, the local command-line way, custom domain and logs:
 - **Change or delete:** tap "Change". For a weekly entry you choose "only on <day>" or
   "whole series".
 - **Locks itself** after 3 minutes without input, when you tap "Done" and when the screen
-  turns off. Too many wrong PINs lock it for a while
+  turns off. Within one minute of typing the PIN, "Done" and holding the pencil again
+  reopen it without the PIN. Too many wrong PINs lock it for a while
   ([lockout rules](docs/CONFIG.md#secrets-and-environment-variables)).
 - **Calendar on your phone:** set the optional secret `KIDBOARD_FEED_TOKEN` (a random string
   like the access token, [rules](docs/CONFIG.md#secrets-and-environment-variables)). The

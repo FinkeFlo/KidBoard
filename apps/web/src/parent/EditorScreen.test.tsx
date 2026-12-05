@@ -35,6 +35,47 @@ describe("EditorScreen", () => {
     ).not.toBeInTheDocument();
   });
 
+  it("shows no PIN hint with a strong PIN", () => {
+    renderWithGate(
+      <EditorScreen />,
+      fakeGate({
+        stage: "editor",
+        session: {
+          token: "t",
+          lockAt: Number.MAX_SAFE_INTEGER,
+          weakPin: false,
+        },
+      }),
+    );
+    expect(screen.queryByTestId("weak-pin-hint")).toBeNull();
+  });
+
+  it("with a weak PIN, says calmly that it is easy to guess and how to change it, in both locales (ADR-0017)", () => {
+    renderWithGate(
+      <EditorScreen />,
+      fakeGate({
+        stage: "editor",
+        session: { token: "t", lockAt: Number.MAX_SAFE_INTEGER, weakPin: true },
+      }),
+    );
+    const hint = screen.getByTestId("weak-pin-hint");
+    const name = "KIDBOARD_PARENT_PIN";
+    expect(hint).toHaveTextContent(
+      en.parent.editor.weakPin.replace("{{name}}", name),
+    );
+    expect(hint).toHaveTextContent(/easy to guess/);
+    // Calm: the notice tokens, not an alert or the danger colour.
+    expect(hint).toHaveClass("bg-notice", "text-on-notice");
+    expect(hint).not.toHaveAttribute("role");
+    act(() => {
+      applyLocale("de");
+    });
+    expect(hint).toHaveTextContent(
+      de.parent.editor.weakPin.replace("{{name}}", name),
+    );
+    expect(hint).toHaveTextContent(/leicht zu erraten/);
+  });
+
   it("locks on Done with a 64 px button, in both locales", () => {
     const gate = fakeGate({ stage: "editor" });
     renderWithGate(<EditorScreen />, gate);

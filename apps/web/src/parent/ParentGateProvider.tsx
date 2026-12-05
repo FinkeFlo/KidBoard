@@ -13,10 +13,10 @@ import {
   PARENT_IDLE_LOCK_MS,
   PARENT_IDLE_WARNING_MS,
   PARENT_LOCK_CHECK_MS,
+  PARENT_REENTRY_MS,
   type ParentGate,
   ParentGateContext,
   type ParentSession,
-  type ParentStage,
   sessionLockAt,
   type UnlockOutcome,
 } from "./parentGate";
@@ -29,9 +29,36 @@ const ACTIVITY_EVENTS = [
   "keydown",
 ] as const;
 
+/** A session and the end of its re-entry window (unlock + {@link PARENT_REENTRY_MS}). */
+interface OpenSession {
+  session: ParentSession;
+  reentryUntil: number;
+}
+
+/**
+ * `kept`: the session the parent's own close kept for re-entry (ADR-0017), memory only.
+ * Every other way to the board drops it.
+ */
 type GateState =
-  | { stage: Exclude<ParentStage, "editor"> }
-  | { stage: "editor"; session: ParentSession };
+  | { stage: "closed"; kept?: OpenSession }
+  | { stage: "pin" }
+  | ({ stage: "editor" } & OpenSession);
+
+const CLOSED: GateState = { stage: "closed" };
+
+/** Whether `kept` may open the editor again at `now`. */
+function canReenter(
+  kept: OpenSession | undefined,
+  now: number,
+  rejected: ReadonlySet<string>,
+): kept is OpenSession {
+  return (
+    kept !== undefined &&
+    now < kept.reentryUntil &&
+    now < kept.session.lockAt &&
+    !rejected.has(kept.session.token)
+  );
+}
 
 /**
  * Auto-lock while the gate is open (ADR-0013): after {@link PARENT_IDLE_LOCK_MS} without
@@ -98,7 +125,9 @@ function useAutoLock(
 
 /**
  * Parent lock state (ADR-0013): board → PIN pad → editor. The session token lives only
- * in this component's state (never in storage) and is dropped on every lock. Unlock
+ * in this component's state (never in storage). The parent's own close keeps it for
+ * re-entry until {@link PARENT_REENTRY_MS} after the unlock (ADR-0017); every other lock
+ * (idle, tab hidden, session end, editor off) and a rejection by the worker drop it. Unlock
  * calls go through the app's {@link ApiClient} (same access token as the board) but are
  * no TanStack queries, so a 403 or 429 never wipes the board's data or token.
  */
@@ -123,21 +152,55 @@ export function ParentGateProvider({
   const generation = useRef(0);
   const inFlight = useRef<AbortController | null>(null);
 
-  const lock = useCallback(() => {
+  // Session tokens the worker rejected (403 `parent_locked`): never kept for re-entry.
+  const rejected = useRef(new Set<string>());
+
+  // Ends what the open gate was doing: a pending unlock and the idle warning.
+  const stopOpenGate = useCallback(() => {
     generation.current += 1;
     inFlight.current?.abort();
     inFlight.current = null;
     warn(null);
-    setState({ stage: "closed" });
   }, [warn]);
+
+  const lock = useCallback(() => {
+    stopOpenGate();
+    setState((current) =>
+      current.stage === "closed" && current.kept === undefined
+        ? current
+        : CLOSED,
+    );
+  }, [stopOpenGate]);
 
   const entryRef = useRef<HTMLButtonElement | null>(null);
   // Set by `close`: move focus to the entry after the board is no longer inert.
   const focusEntry = useRef(false);
   const close = useCallback(() => {
     focusEntry.current = true;
-    lock();
-  }, [lock]);
+    stopOpenGate();
+    const now = Date.now();
+    const dead = new Set(rejected.current);
+    setState((current) => {
+      if (current.stage !== "editor") return CLOSED;
+      const open: OpenSession = {
+        session: current.session,
+        reentryUntil: current.reentryUntil,
+      };
+      return canReenter(open, now, dead)
+        ? { stage: "closed", kept: open }
+        : CLOSED;
+    });
+  }, [stopOpenGate]);
+
+  const forget = useCallback((token: string) => {
+    rejected.current.add(token);
+    setState((current) =>
+      current.stage === "closed" && current.kept?.session.token === token
+        ? CLOSED
+        : current,
+    );
+  }, []);
+
   useEffect(() => {
     if (state.stage !== "closed") {
       focusEntry.current = false;
@@ -150,10 +213,35 @@ export function ParentGateProvider({
   }, [state.stage]);
 
   const openPin = useCallback(() => {
-    setState((current) =>
-      current.stage === "closed" ? { stage: "pin" } : current,
-    );
+    const now = Date.now();
+    const dead = new Set(rejected.current);
+    setState((current) => {
+      if (current.stage !== "closed") return current;
+      // ADR-0017: the same session, a fresh idle time (the auto-lock restarts on open).
+      return canReenter(current.kept, now, dead)
+        ? { stage: "editor", ...current.kept }
+        : { stage: "pin" };
+    });
   }, []);
+
+  // While a session is kept on the board (ADR-0017), a one-shot timer drops it at the end
+  // of the re-entry window or the session, whichever comes first: a timer's delay does
+  // not follow a wall-clock step back (NTP, a manual change), which the `Date.now()`
+  // check in `openPin` alone would. A hidden tab drops it at once (timers may sleep).
+  const kept = state.stage === "closed" ? state.kept : undefined;
+  useEffect(() => {
+    if (kept === undefined) return undefined;
+    const delay = Math.min(kept.reentryUntil, kept.session.lockAt) - Date.now();
+    const timer = setTimeout(lock, Math.max(0, delay));
+    const onVisibility = (): void => {
+      if (document.visibilityState === "hidden") lock();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [kept, lock]);
 
   const unlock = useCallback(
     async (pin: string): Promise<UnlockOutcome> => {
@@ -168,12 +256,19 @@ export function ParentGateProvider({
         }
         switch (result.kind) {
           case "unlocked": {
+            const now = Date.now();
             const session: ParentSession = {
               token: result.token,
-              lockAt: sessionLockAt(Date.now(), result.expiresAt),
+              lockAt: sessionLockAt(now, result.expiresAt),
+              weakPin: result.weakPin,
             };
             setLockoutUntil(null);
-            setState({ stage: "editor", session });
+            // ADR-0017: the re-entry window counts from the unlock, not from the close.
+            setState({
+              stage: "editor",
+              session,
+              reentryUntil: now + PARENT_REENTRY_MS,
+            });
             return { kind: "unlocked" };
           }
           case "wrong-pin":
@@ -233,6 +328,7 @@ export function ParentGateProvider({
       unlock,
       lock,
       close,
+      forget,
       entryRef,
     }),
     [
@@ -245,6 +341,7 @@ export function ParentGateProvider({
       unlock,
       lock,
       close,
+      forget,
     ],
   );
   return <ParentGateContext value={value}>{children}</ParentGateContext>;

@@ -21,8 +21,10 @@ Du brauchst:
    gültiges Token verweigert die API jede Anfrage, dein Kalender ist also nie versehentlich
    öffentlich. Erlaubte Länge und Zeichen sowie das Opt-in für ein bewusst öffentliches
    Board: [CONFIG.de.md](CONFIG.de.md#secrets-und-umgebungsvariablen).
-3. Eine **Eltern-PIN** mit 6 bis 12 Ziffern für den Editor, nicht leicht zu erraten (keine
-   Geburtstage). Welche PINs abgelehnt werden und wie falsche PINs den Editor sperren:
+3. Eine **Eltern-PIN** mit 4 bis 12 Ziffern für den Editor. Kurze oder einfache (`1234`)
+   funktionieren, aber der Editor warnt, dass sie leicht zu erraten sind; 6 oder mehr
+   zufällige Ziffern sind sicherer (keine Geburtstage). Welche PINs abgelehnt werden oder
+   schwach sind und wie falsche PINs den Editor sperren:
    [CONFIG.de.md](CONFIG.de.md#secrets-und-umgebungsvariablen).
 4. Deine **Einstellungen** (`KIDBOARD_CONFIG`) als **eine Zeile JSON**: Kinder, Zeitzone,
    ... Das Deploy-Formular füllt ein Beispiel mit zwei Kindern und ohne Kalender vor. Alle

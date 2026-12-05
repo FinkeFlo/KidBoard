@@ -8,8 +8,13 @@ export const PARENT_IDLE_WARNING_MS = 30_000;
 export const PARENT_SESSION_TTL_MS = 15 * 60_000;
 /** How often the open gate checks idle time and session expiry against the clock. */
 export const PARENT_LOCK_CHECK_MS = 1000;
-/** ADR-0013: parent PINs have 6 to 12 digits. */
-export const PIN_MIN_LENGTH = 6;
+/**
+ * ADR-0017: after a successful unlock the parent's own close keeps the session this
+ * long (counted from the unlock), so holding the entry again opens the editor directly.
+ */
+export const PARENT_REENTRY_MS = 60_000;
+/** ADR-0013 as amended by ADR-0017: parent PINs have 4 to 12 digits. */
+export const PIN_MIN_LENGTH = 4;
 export const PIN_MAX_LENGTH = 12;
 
 /** `closed`: the board; `pin`: the PIN pad; `editor`: unlocked, the editor screen. */
@@ -21,6 +26,8 @@ export interface ParentSession {
   token: string;
   /** When the gate locks itself, epoch ms on the device clock. */
   lockAt: number;
+  /** ADR-0017: the worker said the configured PIN is easy to guess (`weakPin`). */
+  weakPin: boolean;
 }
 
 /** Why an unlock did not open the editor, for the PIN pad's message. */
@@ -56,17 +63,31 @@ export interface ParentGate {
   idleSecondsLeft: number;
   /** Counts as input: restarts the idle time and hides the warning. */
   stayActive: () => void;
-  /** Shows the PIN pad (after the hold on the entry). */
+  /**
+   * After the hold on the entry: shows the PIN pad, or, within {@link PARENT_REENTRY_MS}
+   * of the last unlock and after the parent's own {@link close}, the editor again with
+   * the same session (ADR-0017).
+   */
   openPin: () => void;
   /** Sends the PIN; on success the editor opens. */
   unlock: (pin: string) => Promise<UnlockOutcome>;
-  /** Drops the session and returns to the board (auto-lock: focus is not moved). */
+  /**
+   * Drops the session (also one kept for re-entry) and returns to the board (auto-lock,
+   * tab hidden, editor off: focus is not moved). The next hold shows the PIN pad.
+   */
   lock: () => void;
   /**
-   * User-initiated {@link lock} ("Done", Cancel, Escape): also returns keyboard focus to
-   * the parent entry once the board is interactive again (WCAG 2.4.3).
+   * The parent's own close ("Done", Cancel, Escape): returns to the board and moves
+   * keyboard focus to the parent entry once the board is interactive again (WCAG 2.4.3).
+   * Keeps the session in memory for re-entry until {@link PARENT_REENTRY_MS} after its
+   * unlock (ADR-0017), unless the worker rejected it ({@link forget}).
    */
   close: () => void;
+  /**
+   * The worker rejected the session `token` (403 `parent_locked`): it is never kept for
+   * re-entry, and a kept copy is dropped. The open editor stays (its PIN pad renews it).
+   */
+  forget: (token: string) => void;
   /** The parent entry button, so focus can return to it; set by `ParentEntry`. */
   entryRef: RefObject<HTMLButtonElement | null>;
 }
@@ -91,16 +112,15 @@ export function useParentGateOpen(): boolean {
 }
 
 /**
- * Locks an open gate as soon as the editor is not available (`config.editor` turned
- * false, or the config is gone after a 401 wipe). No-op without a provider.
+ * Locks the gate as soon as the editor is not available (`config.editor` turned false,
+ * or the config is gone after a 401 wipe): an open gate closes, and a session kept for
+ * re-entry after "Done" is dropped too (ADR-0017). No-op without a provider.
  */
 export function useLockWhenEditorOff(editor: boolean): void {
-  const gate = useContext(ParentGateContext);
-  const open = (gate?.stage ?? "closed") !== "closed";
-  const lock = gate?.lock;
+  const lock = useContext(ParentGateContext)?.lock;
   useEffect(() => {
-    if (!editor && open) lock?.();
-  }, [editor, open, lock]);
+    if (!editor) lock?.();
+  }, [editor, lock]);
 }
 
 /**

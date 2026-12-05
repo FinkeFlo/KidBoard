@@ -278,6 +278,37 @@ describe("parent lock calls (ADR-0013)", () => {
   const SESSION = "v1.1795000000.TESTONLY-not-a-signature";
   const EXPIRES = "2026-11-22T11:15:00.000Z";
 
+  it.each([
+    [{ weakPin: true }, true],
+    [{ weakPin: false }, false],
+    [{}, false],
+  ])("reads the weak-PIN flag %j as %s (ADR-0017)", async (extra, weakPin) => {
+    const fake = createFakeFetch();
+    fake.setReplies("/api/parent/unlock", {
+      status: 200,
+      body: { token: SESSION, expiresAt: EXPIRES, ...extra },
+    });
+    const api = createApiClient({ fetch: fake.fetch, token: TEST_TOKEN });
+    await expect(api.unlockParent("1234")).resolves.toEqual({
+      kind: "unlocked",
+      token: SESSION,
+      expiresAt: Date.parse(EXPIRES),
+      weakPin,
+    });
+  });
+
+  it("treats a weak-PIN flag that is no boolean as an unexpected answer", async () => {
+    const fake = createFakeFetch();
+    fake.setReplies("/api/parent/unlock", {
+      status: 200,
+      body: { token: SESSION, expiresAt: EXPIRES, weakPin: "yes" },
+    });
+    const api = createApiClient({ fetch: fake.fetch, token: TEST_TOKEN });
+    await expect(api.unlockParent("1234")).rejects.toMatchObject({
+      kind: "invalid-response",
+    });
+  });
+
   it("posts the PIN as JSON with the access token and returns the session", async () => {
     const fake = createFakeFetch();
     fake.setReplies("/api/parent/unlock", {
@@ -290,6 +321,7 @@ describe("parent lock calls (ADR-0013)", () => {
       kind: "unlocked",
       token: SESSION,
       expiresAt: Date.parse(EXPIRES),
+      weakPin: false,
     });
     const call = fake.calls[0];
     expect(call?.init?.method).toBe("POST");

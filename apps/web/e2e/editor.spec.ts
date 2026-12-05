@@ -17,6 +17,7 @@ import {
   mockBoard,
   NOW,
   QUERY_CACHE_KEY,
+  setNow,
 } from "./mockApi";
 
 /*
@@ -73,6 +74,15 @@ async function unlock(page: Page): Promise<void> {
   await pad.getByRole("button", { name: "OK" }).click();
   await expect(editor(page)).toBeVisible();
   await expect(page.getByTestId("entry-list")).toBeVisible();
+}
+
+/**
+ * Moves the page clock past the one-minute re-entry window after the unlock (ADR-0017),
+ * so the next hold asks for the PIN again whatever the test's own pace.
+ */
+async function pastReentryWindow(page: Page): Promise<void> {
+  const now = await page.evaluate(() => Date.now());
+  await setNow(page, new Date(now + 61_000).toISOString(), { wake: false });
 }
 
 /**
@@ -674,6 +684,7 @@ test.describe("parent editor (T-45)", () => {
       ),
     ).not.toContain(place);
 
+    await pastReentryWindow(page);
     await unlock(page);
     await expect(toggle).toHaveAttribute("aria-checked", "true");
     await expect(section.getByLabel("Town")).toHaveValue(place);

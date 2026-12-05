@@ -28,7 +28,11 @@ import {
  * entries.
  */
 
-/** PIN of the demo parent area (synthetic; the real PIN is a worker secret). */
+/**
+ * PIN of the demo parent area (synthetic; the real PIN is a worker secret). A rising
+ * run, so weak (ADR-0017): the demo unlock says `weakPin: true` and the editor shows its
+ * hint, as the worker would.
+ */
 export const DEMO_PARENT_PIN = "123456";
 /** Session length, as on the worker (ADR-0013). */
 const SESSION_MS = 15 * 60_000;
@@ -196,7 +200,11 @@ export function createDemoApi(now: () => number = Date.now): DemoApi {
         sessions.set(token, expiresAt);
         return {
           status: 200,
-          json: { token, expiresAt: new Date(expiresAt).toISOString() },
+          json: {
+            token,
+            expiresAt: new Date(expiresAt).toISOString(),
+            weakPin: true,
+          },
         };
       }
       if (path === "/api/parent/session" && method === "GET") {

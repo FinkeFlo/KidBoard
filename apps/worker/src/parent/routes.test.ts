@@ -276,6 +276,75 @@ describe("POST /api/parent/unlock", () => {
   });
 });
 
+describe("a weak PIN (ADR-0017)", () => {
+  const WEAK_PIN = "1234";
+
+  function logsWithout(pin: string): void {
+    expect(consoleOutput.join("\n")).not.toContain(pin);
+  }
+
+  it("a strong PIN: the unlock body has no weakPin", async () => {
+    const response = await harness().unlock(PIN);
+    expect(response.status).toBe(200);
+    const body = await json(response);
+    expect(Object.keys(body).sort()).toEqual(["expiresAt", "token"]);
+  });
+
+  it.each([
+    ["a 4-digit run", "1234"],
+    ["a short PIN", "8642"],
+    ["one repeated digit", "777777"],
+    ["a long falling run", "9876543210"],
+  ])(
+    "%s keeps the editor on and the unlock body says weakPin: true",
+    async (_, pin) => {
+      const e = env({ KIDBOARD_PARENT_PIN: pin });
+      const h = harness();
+      const response = await h.unlock(pin, e);
+      expect(response.status).toBe(200);
+      const text = await response.text();
+      expect(text).not.toContain(`"${pin}"`);
+      const body = JSON.parse(text) as Record<string, unknown>;
+      expect(body.weakPin).toBe(true);
+      expect(typeof body.token).toBe("string");
+      // The session works like any other.
+      expect((await session(h, String(body.token), e)).status).toBe(200);
+      logsWithout(pin);
+    },
+  );
+
+  // `/api/config` with a weak PIN: see `app.test.ts` ("reports editor with …").
+  it("never tells it without the right PIN: wrong PIN, lockout, session and feed answers", async () => {
+    const e = env({ KIDBOARD_PARENT_PIN: WEAK_PIN });
+    const h = harness();
+    const seen: string[] = [];
+    const record = async (response: Response): Promise<number> => {
+      seen.push(await response.text());
+      return response.status;
+    };
+    // Four wrong PINs (403), the fifth locks (429), then even the right one is 429.
+    for (let i = 0; i < 4; i += 1) {
+      expect(await record(await h.unlock("9999", e))).toBe(403);
+    }
+    expect(await record(await h.unlock("9999", e))).toBe(429);
+    expect(await record(await h.unlock(WEAK_PIN, e))).toBe(429);
+    h.clock.now += 16 * MINUTE;
+    const unlocked = await h.unlock(WEAK_PIN, e);
+    expect(unlocked.status).toBe(200);
+    const token = String((await json(unlocked)).token);
+    // A valid session, a missing one and a rejected one: none says the PIN is weak.
+    expect(await record(await session(h, token, e))).toBe(200);
+    expect(await record(await h.call("/api/parent/session", {}, e))).toBe(403);
+    expect(await record(await session(h, `${token}x`, e))).toBe(403);
+    expect(await record(await h.call("/api/parent/feed", {}, e))).toBe(403);
+    expect(seen).toHaveLength(10);
+    for (const text of seen) {
+      expect(text).not.toMatch(/weak/i);
+    }
+    logsWithout(WEAK_PIN);
+  });
+});
+
 describe("lockout", () => {
   async function failTimes(h: Harness, n: number): Promise<Response[]> {
     const responses: Response[] = [];
@@ -683,7 +752,8 @@ describe("editor off", () => {
   it.each([
     ["no PIN", { KIDBOARD_PARENT_PIN: undefined }],
     ["template PIN", { KIDBOARD_PARENT_PIN: "REPLACE_ME" }],
-    ["short PIN", { KIDBOARD_PARENT_PIN: "12345" }],
+    ["a too short PIN", { KIDBOARD_PARENT_PIN: "123" }],
+    ["a too long PIN", { KIDBOARD_PARENT_PIN: "1234567890123" }],
     ["no D1", { KIDBOARD_DATA: undefined }],
     ["no access token", { KIDBOARD_ACCESS_TOKEN: undefined }],
     ["an empty access token", { KIDBOARD_ACCESS_TOKEN: "" }],

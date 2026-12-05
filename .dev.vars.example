@@ -14,11 +14,13 @@
 # KIDBOARD_PUBLIC="1" (see below).
 KIDBOARD_ACCESS_TOKEN="REPLACE_ME"
 
-# Parent PIN for the editor (ADR-0013): 6 to 12 digits of your choice, not guessable: no
-# birthdays, no single repeated digit (111111), no run (123456, 654321). Unset, shorter,
-# non-digit, too easy or still REPLACE_ME = the editor stays off (the log says why) and
-# KidBoard is the read-only board. Wrong PINs add up until the next right PIN; every fifth
-# locks the editor for 15 minutes, further lockouts double the time (up to 2 hours).
+# Parent PIN for the editor (ADR-0013, ADR-0017): 4 to 12 digits of your choice. Unset,
+# shorter than 4, longer than 12, non-digit or still REPLACE_ME = the editor stays off (the
+# log says why) and KidBoard is the read-only board. Fewer than 6 digits, one repeated digit
+# (1111) or a run (1234, 987654) is weak: the editor works, but the log and the editor warn
+# that it is easy to guess. Safer: 6 or more random digits, no birthdays. Wrong PINs add
+# up until the next right PIN; every fifth locks the editor for 15 minutes, further
+# lockouts double the time (up to 2 hours).
 # The editor also needs the access token above and the D1 database KIDBOARD_DATA, which
 # Wrangler creates on deploy.
 KIDBOARD_PARENT_PIN="REPLACE_ME"

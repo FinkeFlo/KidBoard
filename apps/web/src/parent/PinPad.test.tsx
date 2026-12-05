@@ -91,13 +91,18 @@ describe("PinPad", () => {
     expect(dots()).toHaveTextContent("");
   });
 
-  it("enables OK from 6 digits, caps at 12 and erases the last digit", () => {
+  it("enables OK from 4 digits (ADR-0017), caps at 12 and erases the last digit", () => {
     renderWithGate(<PinPad />, fakeGate({ stage: "pin" }));
     expect(key(en.parent.pin.erase)).toBeDisabled();
-    type("12345");
+    // Four empty slots before any digit, more as the PIN grows.
+    expect(dots().children).toHaveLength(4);
+    type("123");
     expect(key(en.parent.pin.submit)).toBeDisabled();
-    type("6");
+    type("4");
     expect(key(en.parent.pin.submit)).toBeEnabled();
+    expect(dots().children).toHaveLength(4);
+    type("56");
+    expect(dots().children).toHaveLength(6);
     type("7890123");
     expect(dots()).toHaveAttribute("data-count", "12");
     fireEvent.click(key(en.parent.pin.erase));
@@ -110,6 +115,26 @@ describe("PinPad", () => {
     type("2468024");
     await submitWith(gate, { kind: "unlocked" });
     expect(gate.unlock).toHaveBeenCalledWith("2468024");
+  });
+
+  it("sends a 4-digit PIN, also an easy one, with OK or Enter (ADR-0017)", async () => {
+    const gate = fakeGate({ stage: "pin" });
+    renderWithGate(<PinPad />, gate);
+    type("1234");
+    await submitWith(gate, { kind: "wrong-pin", attemptsLeft: 4 });
+    expect(gate.unlock).toHaveBeenLastCalledWith("1234");
+    const dialog = screen.getByTestId("pin-pad");
+    for (const digit of "975") fireEvent.keyDown(dialog, { key: digit });
+    // Three digits: Enter does not submit.
+    fireEvent.keyDown(dialog, { key: "Enter" });
+    expect(gate.unlock).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(dialog, { key: "3" });
+    vi.mocked(gate.unlock).mockResolvedValueOnce({ kind: "unlocked" });
+    await act(async () => {
+      fireEvent.keyDown(dialog, { key: "Enter" });
+      await Promise.resolve();
+    });
+    expect(gate.unlock).toHaveBeenLastCalledWith("9753");
   });
 
   it("clears a wrong PIN, says how many tries are left and shakes only with motion allowed", async () => {
@@ -269,14 +294,15 @@ describe("PinPad", () => {
   it("submits with Enter while a digit key has the focus instead of pressing it again", async () => {
     const gate = fakeGate({ stage: "pin" });
     renderWithGate(<PinPad />, gate);
-    type("12345");
+    type("123");
     const five = key("5");
     five.focus();
     // Too short: Enter neither presses the key nor submits.
     expect(fireEvent.keyDown(five, { key: "Enter" })).toBe(false);
-    expect(dots()).toHaveAttribute("data-count", "5");
+    expect(dots()).toHaveAttribute("data-count", "3");
     expect(gate.unlock).not.toHaveBeenCalled();
 
+    type("45");
     fireEvent.click(five);
     vi.mocked(gate.unlock).mockResolvedValueOnce({ kind: "unlocked" });
     let notPrevented = true;

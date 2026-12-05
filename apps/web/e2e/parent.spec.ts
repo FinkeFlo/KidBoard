@@ -276,6 +276,39 @@ test.describe("parent gate (ADR-0013)", () => {
     await expect(editor(page)).toBeVisible();
   });
 
+  test("a 4-digit weak PIN unlocks with a hint; within a minute a hold reopens the editor, then the pad asks again (ADR-0017)", async ({
+    page,
+  }) => {
+    const api = await openBoard(page);
+    api.parent.pin = "1234";
+    api.parent.weakPin = true;
+    await holdEntry(page);
+    await typePin(page, "1234");
+    await expect(editor(page)).toBeVisible();
+    const hint = page.getByTestId("weak-pin-hint");
+    await expect(hint).toContainText("easy to guess");
+    await expect(hint).toContainText("KIDBOARD_PARENT_PIN");
+
+    // The parent's own close, then the 2 s hold: straight back into the editor.
+    await editor(page).getByRole("button", { name: "Done" }).click();
+    await expect(editor(page)).toHaveCount(0);
+    const box = await entry(page).boundingBox();
+    if (box === null) throw new Error("entry has no box");
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await expect(editor(page)).toBeVisible({ timeout: HOLD_MS + 2000 });
+    await page.mouse.up();
+    await expect(pinPad(page)).toHaveCount(0);
+    expect(api.parent.unlocks).toHaveLength(1);
+
+    // A minute after the unlock the session is no longer kept.
+    await editor(page).getByRole("button", { name: "Done" }).click();
+    const now = await page.evaluate(() => Date.now());
+    await setNow(page, new Date(now + 61_000).toISOString(), { wake: false });
+    await holdEntry(page);
+    await expect(editor(page)).toHaveCount(0);
+  });
+
   test("Escape after a wrong PIN closes the pad and returns the focus to the pencil", async ({
     page,
   }) => {
