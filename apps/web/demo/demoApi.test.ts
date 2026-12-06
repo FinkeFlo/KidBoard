@@ -238,19 +238,50 @@ describe("demo API", () => {
       expect(unlock(api, DEMO_PARENT_PIN).status).toBe(200);
     });
 
-    it("forgets wrong PINs older than 15 minutes and clears them on the right PIN", () => {
+    it("keeps wrong PINs until the right PIN: they do not age out, the right PIN clears them", () => {
       let now = NOW;
       const api = createDemoApi(() => now);
-      unlock(api, "000000");
+      const left = (): number =>
+        (unlock(api, "000000").json as { attemptsLeft: number }).attemptsLeft;
+      expect(left()).toBe(4);
+      // 16 minutes (and a day) later the first wrong PIN still counts.
       now += 16 * 60_000;
-      expect(
-        (unlock(api, "000000").json as { attemptsLeft: number }).attemptsLeft,
-      ).toBe(4);
-      unlock(api, "000000");
+      expect(left()).toBe(3);
+      now += 24 * 60 * 60_000;
+      expect(left()).toBe(2);
       expect(unlock(api, DEMO_PARENT_PIN).status).toBe(200);
-      expect(
-        (unlock(api, "000000").json as { attemptsLeft: number }).attemptsLeft,
-      ).toBe(4);
+      expect(left()).toBe(4);
+    });
+
+    it("doubles the lockout per repeat (15, 30 min) and resets it with a right PIN (worker: lockout.test.ts)", () => {
+      let now = NOW;
+      const api = createDemoApi(() => now);
+      const lockFor = (): number => {
+        for (let i = 0; i < 4; i++) unlock(api, "000000");
+        const fifth = unlock(api, "000000");
+        expect(fifth.status).toBe(429);
+        return (fifth.json as { retryAfterSeconds: number }).retryAfterSeconds;
+      };
+      expect(lockFor()).toBe(15 * 60);
+      now += 15 * 60_000;
+      expect(lockFor()).toBe(30 * 60);
+      now += 30 * 60_000;
+      expect(unlock(api, DEMO_PARENT_PIN).status).toBe(200);
+      expect(lockFor()).toBe(15 * 60);
+    });
+
+    it("refuses a body the worker refuses with 400 and does not count it", () => {
+      const api = createDemoApi(() => NOW);
+      const send = (body: string): FakeResponse =>
+        answer(
+          api.handle(
+            request({ method: "POST", path: "/api/parent/unlock", body }),
+          ),
+        );
+      expect(send(JSON.stringify({ pin: 123456 })).status).toBe(400);
+      expect(send(JSON.stringify({})).status).toBe(400);
+      expect(send(JSON.stringify({ pin: "x", extra: true })).status).toBe(400);
+      expect(unlock(api, "000000").json).toMatchObject({ attemptsLeft: 4 });
     });
   });
 

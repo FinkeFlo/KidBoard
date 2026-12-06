@@ -18,6 +18,12 @@ import {
   type FakeRequest,
   type FakeResponse,
 } from "./fakeEditorApi";
+import {
+  badUnlockBody,
+  createUnlockLimiter,
+  parseUnlockBody,
+  unlockRefusal,
+} from "./unlockLimiter";
 
 /*
  * The whole API of the demo server (`pnpm dev:demo`): the synthetic board data and
@@ -25,7 +31,9 @@ import {
  * so the editor can be tried without a worker, D1 or a calendar. The PIN is
  * {@link DEMO_PARENT_PIN}, shown on the PIN pad in demo mode only. Entries live in the
  * dev server's memory until it restarts and appear on the board like the worker's app
- * entries.
+ * entries. The unlock route follows the worker's lockout (`unlockLimiter.ts`, ADR-0013):
+ * wrong PINs count until the right PIN, every 5th locks for 15 min, 30, 60, 120 min on
+ * repeat; restarting the demo server resets it.
  */
 
 /**
@@ -36,10 +44,6 @@ import {
 export const DEMO_PARENT_PIN = "123456";
 /** Session length, as on the worker (ADR-0013). */
 const SESSION_MS = 15 * 60_000;
-/** Lockout rules, as on the worker (ADR-0013): 5 wrong PINs in 15 min lock 15 min. */
-export const DEMO_MAX_FAILURES = 5;
-const FAILURE_WINDOW_MS = 15 * 60_000;
-const LOCKOUT_MS = 15 * 60_000;
 /** Low-entropy synthetic session token prefix (not a signature). */
 const SESSION_PREFIX = "demo-session-";
 
@@ -58,61 +62,9 @@ export interface DemoApi {
 export const DEMO_FEED_URL =
   "/api/feed.ics?token=demo-feed-not-a-secret-0123456789";
 
-/**
- * The demo's unlock limiter: the worker's visible behaviour (ADR-0013) in memory, so
- * the PIN pad's "tries left" and lockout states can be tried: each wrong PIN answers
- * 403 `wrong_pin` with the tries left (4, 3, 2, 1), the 5th within 15 minutes and
- * every attempt during the following 15 minutes 429 `parent_lockout` with
- * `Retry-After`; the right PIN clears the wrong ones. Restarting the demo server resets
- * it.
- */
-function demoLimiter(now: () => number): {
-  check: () => FakeResponse | null;
-  fail: () => FakeResponse;
-  succeed: () => void;
-} {
-  let failures: number[] = [];
-  let lockedUntil = 0;
-  const lockout = (untilMs: number): FakeResponse => {
-    const retryAfterSeconds = Math.max(1, Math.ceil((untilMs - now()) / 1000));
-    return {
-      status: 429,
-      headers: { "Retry-After": String(retryAfterSeconds) },
-      json: {
-        error: "parent_lockout",
-        message: "",
-        retryAfterSeconds,
-      },
-    };
-  };
-  return {
-    check: () => (lockedUntil > now() ? lockout(lockedUntil) : null),
-    fail: () => {
-      const at = now();
-      failures = [...failures.filter((t) => t > at - FAILURE_WINDOW_MS), at];
-      if (failures.length >= DEMO_MAX_FAILURES) {
-        failures = [];
-        lockedUntil = at + LOCKOUT_MS;
-        return lockout(lockedUntil);
-      }
-      return {
-        status: 403,
-        json: {
-          error: "wrong_pin",
-          message: "",
-          attemptsLeft: DEMO_MAX_FAILURES - failures.length,
-        },
-      };
-    },
-    succeed: () => {
-      failures = [];
-    },
-  };
-}
-
 export function createDemoApi(now: () => number = Date.now): DemoApi {
   const sessions = new Map<string, number>();
-  const limiter = demoLimiter(now);
+  const limiter = createUnlockLimiter();
   let counter = 0;
   const google = (range: DateRange): ReturnType<FakeEditor["agendaItems"]> => {
     const agenda = demoAgenda(demoToday(now()), new Date(now()).toISOString());
@@ -183,17 +135,11 @@ export function createDemoApi(now: () => number = Date.now): DemoApi {
         };
       }
       if (path === "/api/parent/unlock" && method === "POST") {
-        let pin: unknown;
-        try {
-          pin = (JSON.parse(request.body ?? "null") as { pin?: unknown } | null)
-            ?.pin;
-        } catch {
-          return { status: 400, json: { error: "bad_request", message: "" } };
-        }
-        const locked = limiter.check();
-        if (locked !== null) return locked;
-        if (pin !== DEMO_PARENT_PIN) return limiter.fail();
-        limiter.succeed();
+        // Like the worker: a body it refuses is a 400 and does not count as a wrong PIN.
+        const pin = parseUnlockBody(request.body);
+        if (pin === null) return badUnlockBody();
+        const outcome = limiter.attempt(now(), () => pin === DEMO_PARENT_PIN);
+        if (outcome.kind !== "ok") return unlockRefusal(outcome);
         counter += 1;
         const token = `${SESSION_PREFIX}${String(counter)}`;
         const expiresAt = now() + SESSION_MS;

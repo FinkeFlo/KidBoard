@@ -1,10 +1,15 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  SECRET_TOKEN_MAX_LENGTH,
+  SECRET_TOKEN_MIN_LENGTH,
+} from "../secretToken";
+import {
   EditorErrorResponseSchema,
   EditorImportResponseSchema,
   EditorListResponseSchema,
   EditorWriteResponseSchema,
+  ParentFeedResponseSchema,
 } from "./api";
 
 const ENTRY = {
@@ -148,5 +153,45 @@ describe("editor API schemas", () => {
       EditorImportResponseSchema.safeParse({ ...ok, updated: -1, created: 5 })
         .success,
     ).toBe(false);
+  });
+});
+
+describe("ParentFeedResponseSchema (feed URL token = the shared secret token rule)", () => {
+  const PREFIX = "/api/feed.ics?token=";
+  /** Low-entropy synthetic token of exactly `length` characters. */
+  const token = (length: number): string =>
+    `TESTONLY-not-a-secret-${"a".repeat(length)}`.slice(0, length);
+  const feed = (value: unknown): boolean =>
+    ParentFeedResponseSchema.safeParse({ feedUrl: value }).success;
+
+  it("accepts a URL without the feed (feed off) and the token length bounds", () => {
+    expect(ParentFeedResponseSchema.safeParse({}).success).toBe(true);
+    expect(feed(`${PREFIX}${token(SECRET_TOKEN_MIN_LENGTH)}`)).toBe(true);
+    expect(feed(`${PREFIX}${token(SECRET_TOKEN_MAX_LENGTH)}`)).toBe(true);
+    expect(feed(`${PREFIX}TESTONLY_not-a-secret-0123456789ABCdef-xyz`)).toBe(
+      true,
+    );
+  });
+
+  it("refuses a token below 32 or above 256 characters", () => {
+    expect(feed(`${PREFIX}${token(SECRET_TOKEN_MIN_LENGTH - 1)}`)).toBe(false);
+    expect(feed(`${PREFIX}${token(SECRET_TOKEN_MAX_LENGTH + 1)}`)).toBe(false);
+    expect(feed(PREFIX)).toBe(false);
+  });
+
+  it("refuses characters outside A-Z a-z 0-9 _ -, trailing text and another prefix", () => {
+    const good = token(40);
+    expect(feed(`${PREFIX}${good}`)).toBe(true);
+    expect(feed(`${PREFIX}${good}.`)).toBe(false);
+    expect(feed(`${PREFIX}${good}&x=1`)).toBe(false);
+    expect(feed(`${PREFIX}${good}\n`)).toBe(false);
+    expect(feed(`${PREFIX}${good.slice(1)}%`)).toBe(false);
+    expect(feed(`${PREFIX}${good.slice(1)} `)).toBe(false);
+    expect(feed(`/api/feed.ics?key=${good}`)).toBe(false);
+    expect(feed(`https://example.invalid${PREFIX}${good}`)).toBe(false);
+    expect(feed(`/api/feed.ics?token=${good}`.replace("/api", "/x"))).toBe(
+      false,
+    );
+    expect(feed(42)).toBe(false);
   });
 });

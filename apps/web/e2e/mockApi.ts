@@ -2,6 +2,13 @@ import { AgendaResponseSchema, PublicConfigSchema } from "@kidboard/shared";
 import type { BrowserContext, Page } from "@playwright/test";
 
 import { createFakeEditor, type FakeEditor } from "../demo/fakeEditorApi";
+import {
+  badUnlockBody,
+  createUnlockLimiter,
+  parseUnlockBody,
+  type UnlockLimiter,
+  unlockRefusal,
+} from "../demo/unlockLimiter";
 
 /*
  * Synthetic API for the E2E specs. Everything derives from one date, {@link TODAY}: the
@@ -302,8 +309,7 @@ export async function mockBoard(
     parent: {
       pin: MOCK_PARENT_PIN,
       weakPin: false,
-      failures: 0,
-      lockedUntil: null,
+      limiter: createUnlockLimiter(),
       unlocks: [],
     },
     editor: createFakeEditor({
@@ -406,9 +412,6 @@ export const MOCK_FEED_URL =
 export const MOCK_PARENT_PIN = "246810";
 /** Synthetic session token the mock hands out (low entropy, not a real signature). */
 export const MOCK_PARENT_SESSION = "v1.0.TESTONLY-not-a-signature";
-/** ADR-0013: 5 wrong PINs within 15 minutes lock the unlock route for 15 minutes. */
-const MOCK_MAX_FAILURES = 5;
-const MOCK_LOCKOUT_SECONDS = 15 * 60;
 
 /** State of the mocked parent lock (`/api/parent/*`), mutable during a test. */
 export interface MockParent {
@@ -416,15 +419,17 @@ export interface MockParent {
   pin: string;
   /** Whether the unlock answer says `weakPin: true`, as the worker does for a weak PIN. */
   weakPin: boolean;
-  /** Wrong PINs since the last lockout or success. */
-  failures: number;
-  /** Lockout end (epoch ms, test runner clock) or `null`. */
-  lockedUntil: number | null;
+  /**
+   * The worker's unlock limiter (ADR-0013, `demo/unlockLimiter.ts`): wrong PINs count
+   * since the last right PIN, every 5th locks for 15 min, doubling per repeated
+   * lockout up to 2 h. Inspect it with `failures()` and `level()`.
+   */
+  limiter: UnlockLimiter;
   /** Every unlock request: the PIN sent and the access token header seen. */
   unlocks: { pin: unknown; authorization: string | null }[];
 }
 
-interface ParentRequest {
+export interface ParentRequest {
   method(): string;
   url(): string;
   postData(): string | null;
@@ -433,15 +438,18 @@ interface ParentRequest {
 
 /**
  * Mirrors the worker's parent routes (docs/ARCHITECTURE.md "Parent lock"): editor off
- * (config without `editor: true`) → 404; `POST /unlock` → 200 `{ token, expiresAt }`,
- * 403 `wrong_pin` with `attemptsLeft`, or 429 `parent_lockout` with `Retry-After`;
- * `GET /session` with `X-KidBoard-Parent` → `{ expiresAt }` or 403 `parent_locked`;
- * the editor routes go to {@link MockApi.editor}.
+ * (config without `editor: true`) → 404; `POST /unlock` → 400 `bad_request` for a body
+ * the worker refuses (not counted), 200 `{ token, expiresAt }`, 403 `wrong_pin` with
+ * `attemptsLeft`, or 429 `parent_lockout` with `Retry-After` (the lockout rules of
+ * `demo/unlockLimiter.ts`); `GET /session` with `X-KidBoard-Parent` → `{ expiresAt }`
+ * or 403 `parent_locked`; the editor routes go to {@link MockApi.editor}. `nowMs` is the
+ * clock of the lockout (the test runner's by default).
  */
-function answerParent(
-  api: MockApi,
+export function answerParent(
+  api: Pick<MockApi, "config" | "parent" | "editor">,
   path: string,
   request: ParentRequest,
+  nowMs: number = Date.now(),
 ): { status: number; json: unknown; headers?: Record<string, string> } {
   const enabled =
     typeof api.config === "object" &&
@@ -449,56 +457,22 @@ function answerParent(
     (api.config as { editor?: unknown }).editor === true;
   if (!enabled) return { status: 404, json: { error: "not_found" } };
   const parent = api.parent;
-  const now = Date.now();
-  const expiresAt = new Date(now + 15 * 60_000).toISOString();
+  const expiresAt = new Date(nowMs + 15 * 60_000).toISOString();
   if (path === "/api/parent/unlock" && request.method() === "POST") {
-    const body = JSON.parse(request.postData() ?? "null") as {
-      pin?: unknown;
-    } | null;
+    const pin = parseUnlockBody(request.postData());
+    if (pin === null) return badUnlockBody();
     parent.unlocks.push({
-      pin: body?.pin,
+      pin,
       authorization: request.headers()["authorization"] ?? null,
     });
-    const lockout = (): {
-      status: number;
-      json: unknown;
-      headers: Record<string, string>;
-    } => {
-      const seconds = Math.max(
-        1,
-        Math.ceil(((parent.lockedUntil ?? now) - now) / 1000),
-      );
-      return {
-        status: 429,
-        json: { error: "parent_lockout", retryAfterSeconds: seconds },
-        headers: { "Retry-After": String(seconds) },
-      };
-    };
-    if (parent.lockedUntil !== null && parent.lockedUntil > now) {
-      return lockout();
-    }
-    if (body?.pin === parent.pin) {
-      parent.failures = 0;
-      return {
-        status: 200,
-        json: {
-          token: MOCK_PARENT_SESSION,
-          expiresAt,
-          ...(parent.weakPin ? { weakPin: true } : {}),
-        },
-      };
-    }
-    parent.failures += 1;
-    if (parent.failures >= MOCK_MAX_FAILURES) {
-      parent.failures = 0;
-      parent.lockedUntil = now + MOCK_LOCKOUT_SECONDS * 1000;
-      return lockout();
-    }
+    const outcome = parent.limiter.attempt(nowMs, () => pin === parent.pin);
+    if (outcome.kind !== "ok") return unlockRefusal(outcome);
     return {
-      status: 403,
+      status: 200,
       json: {
-        error: "wrong_pin",
-        attemptsLeft: MOCK_MAX_FAILURES - parent.failures,
+        token: MOCK_PARENT_SESSION,
+        expiresAt,
+        ...(parent.weakPin ? { weakPin: true } : {}),
       },
     };
   }

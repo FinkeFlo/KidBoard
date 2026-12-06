@@ -480,3 +480,416 @@ describe("fake editor API", () => {
     ]);
   });
 });
+
+/** The `n`th Sunday after `TODAY` (SWIM's days), `YYYY-MM-DD`. */
+function sunday(n: number): string {
+  return new Date(Date.UTC(2026, 10, 22 + 7 * n)).toISOString().slice(0, 10);
+}
+
+/** An exported entry of the fake, as a backup document carries it. */
+function exportedDoc(editor: FakeEditor): {
+  format: string;
+  version: number;
+  exportedAt: string;
+  entries: Record<string, unknown>[];
+} {
+  return JSON.parse(
+    JSON.stringify(call(editor, "GET", "/api/parent/export").json),
+  ) as ReturnType<typeof exportedDoc>;
+}
+
+describe("fake editor API mirrors the worker's EntryStore (T-61)", () => {
+  describe("import keeps the document's createdAt, not its revision and updatedAt", () => {
+    it("gives imported entries a revision above every old one (worker: entryStore.test.ts 'above every old one')", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      const doc = exportedDoc(editor); // the entry at revision 1
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${id}`, {
+          revision: 1,
+          entry: { ...SWIM, startTime: "11:00", endTime: "12:00" },
+        }).status,
+      ).toBe(200);
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${id}`, {
+          revision: 2,
+          entry: { ...SWIM, startTime: "12:00", endTime: "13:00" },
+        }).status,
+      ).toBe(200);
+
+      expect(
+        call(editor, "POST", "/api/parent/import?mode=replace", doc).status,
+      ).toBe(200);
+      const restored = editor.entries()[0];
+      expect(restored?.data.startTime).toBe("15:00");
+      // Highest stored revision was 3: 3 + 1, as the worker's test expects.
+      expect(restored?.revision).toBe(4);
+      // A client still holding revision 3 gets a conflict, not an overwrite.
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${id}`, {
+          revision: 3,
+          entry: SWIM,
+        }).json,
+      ).toMatchObject({ error: "conflict", revision: 4 });
+    });
+
+    it("keeps createdAt and sets updatedAt to the import time", () => {
+      const editor = fake();
+      editor.seed(SWIM);
+      const doc = exportedDoc(editor);
+      const [first] = doc.entries;
+      const old = "2026-01-02T03:04:05.000Z";
+      doc.entries = [{ ...first, createdAt: old, updatedAt: old, revision: 7 }];
+      call(editor, "POST", "/api/parent/import?mode=replace", doc);
+      expect(editor.entries()[0]).toMatchObject({
+        createdAt: old,
+        updatedAt: new Date(NOW).toISOString(),
+        // Empty store before the import: base 0, so max(0, 7) + 1.
+        revision: 8,
+      });
+    });
+
+    it("clamps a huge revision at 2^30 and refuses one above 2^40", () => {
+      const editor = fake();
+      editor.seed(SWIM);
+      const doc = exportedDoc(editor);
+      const [first] = doc.entries;
+      // Worker numbers (`MAX_IMPORT_REVISION`, `IMPORT_REVISION_CLAMP`).
+      expect(
+        call(editor, "POST", "/api/parent/import?mode=replace", {
+          ...doc,
+          entries: [{ ...first, revision: 2 ** 40 }],
+        }).status,
+      ).toBe(200);
+      expect(editor.entries()[0]?.revision).toBe(2 ** 30 + 1);
+      const refused = call(editor, "POST", "/api/parent/import?mode=replace", {
+        ...doc,
+        entries: [{ ...first, revision: 2 ** 40 + 1 }],
+      });
+      expect(refused.status).toBe(422);
+      expect(editor.entries()[0]?.revision).toBe(2 ** 30 + 1);
+    });
+
+    it("takes the base revision before a replace clears the store", () => {
+      const editor = fake();
+      const high = editor.seed({ ...SWIM, title: "High" });
+      call(editor, "PATCH", `/api/parent/entries/${high.id}`, {
+        revision: 1,
+        entry: { ...SWIM, title: "High" },
+      });
+      const other = fake();
+      other.seed({ ...SWIM, title: "Other" });
+      const doc = exportedDoc(other); // revision 1, other id
+      call(editor, "POST", "/api/parent/import?mode=replace", doc);
+      // The stored revision 2 of the replaced entry still lifts the new one to 3.
+      expect(editor.entries().map((e) => e.revision)).toEqual([3]);
+    });
+  });
+
+  describe("PATCH and DELETE validate the input before not_found and conflict", () => {
+    const unknownId = "5b0e8f3c-3d1e-4a8e-9f0a-2b1c3d4e5f60";
+    const badEntry = { ...SWIM, title: "" };
+
+    it("PATCH: an invalid entry is 422 even for an unknown id or a stale revision", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${unknownId}`, {
+          revision: 1,
+          entry: badEntry,
+        }).status,
+      ).toBe(422);
+      const stale = call(editor, "PATCH", `/api/parent/entries/${id}`, {
+        revision: 9,
+        entry: badEntry,
+      });
+      expect(stale.status).toBe(422);
+      expect(errorOf(stale)).toBe("invalid_entry");
+      // Valid input: now the entry decides.
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${unknownId}`, {
+          revision: 1,
+          entry: SWIM,
+        }).status,
+      ).toBe(404);
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${id}`, {
+          revision: 9,
+          entry: SWIM,
+        }).status,
+      ).toBe(409);
+    });
+
+    it("PATCH scope=one: a repeating day is 422 before not_found and conflict", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      for (const target of [id, unknownId]) {
+        const answer = call(
+          editor,
+          "PATCH",
+          `/api/parent/entries/${target}?scope=one&date=${sunday(1)}`,
+          { revision: 9, entry: SWIM },
+        );
+        expect(answer.status).toBe(422);
+        expect(answer.json).toMatchObject({
+          error: "invalid_entry",
+          issues: [{ path: "repeat" }],
+        });
+      }
+    });
+
+    it("PATCH: a bad scope, date or body is 400 first, the body is strict", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      const patch = (query: string, body: unknown): number =>
+        call(editor, "PATCH", `/api/parent/entries/${unknownId}${query}`, body)
+          .status;
+      const ok = { revision: 1, entry: badEntry };
+      expect(patch("?scope=many", ok)).toBe(400);
+      expect(patch("?scope=one", ok)).toBe(400);
+      expect(patch("?scope=one&date=2026-02-30", ok)).toBe(400);
+      // `date` must be a real day even for scope=series (worker `ScopeQuerySchema`).
+      expect(patch("?date=2026-13-01", ok)).toBe(400);
+      expect(patch("", { ...ok, extra: 1 })).toBe(400);
+      expect(patch("", { revision: 0, entry: SWIM })).toBe(400);
+      expect(patch("", { entry: SWIM })).toBe(400);
+      expect(
+        call(editor, "PATCH", `/api/parent/entries/${id}`, undefined).status,
+      ).toBe(400);
+    });
+
+    it("DELETE: a bad scope, date or revision is 400 before not_found and conflict", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      const del = (target: string, query: string): number =>
+        call(editor, "DELETE", `/api/parent/entries/${target}?${query}`).status;
+      for (const target of [id, unknownId]) {
+        expect(del(target, "")).toBe(400);
+        expect(del(target, "revision=abc")).toBe(400);
+        expect(del(target, "revision=0")).toBe(400);
+        expect(del(target, "revision=1.0")).toBe(400);
+        expect(del(target, "revision=01")).toBe(400);
+        expect(del(target, "revision=1234567890123456")).toBe(400);
+        expect(del(target, "revision=1&scope=one")).toBe(400);
+        expect(del(target, "revision=1&scope=one&date=2026-02-30")).toBe(400);
+        expect(del(target, "revision=1&date=nope")).toBe(400);
+      }
+      expect(del(unknownId, "revision=1")).toBe(404);
+      expect(del(id, "revision=2")).toBe(409);
+      expect(editor.entries()).toHaveLength(1);
+      expect(del(id, "revision=1")).toBe(200);
+      expect(editor.entries()).toHaveLength(0);
+    });
+  });
+
+  describe("the 8 KB entry limit (ADR-0014)", () => {
+    it("refuses a write that makes an entry larger than 8 KB: 422 limit_reached size", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      let revision = 1;
+      let last: FakeResponse | undefined;
+      // Every override adds roughly 200 bytes; 60 Sundays are far beyond 8 KB
+      // (the worker's own test: entryStore.test.ts 'larger than 8 KB').
+      for (let week = 1; week <= 60; week += 1) {
+        last = call(
+          editor,
+          "PATCH",
+          `/api/parent/entries/${id}?scope=one&date=${sunday(week)}`,
+          {
+            revision,
+            entry: {
+              ...SWIM,
+              date: sunday(week),
+              title: `Swimming with training week ${String(week)}`,
+              repeat: "none",
+            },
+          },
+        );
+        if (last.status !== 200) break;
+        revision += 1;
+      }
+      expect(last?.status).toBe(422);
+      expect(last?.json).toMatchObject({
+        error: "limit_reached",
+        limit: "size",
+      });
+      // The refused write changed nothing: the stored entry is the last good one.
+      const stored = editor.entries()[0];
+      expect(stored?.revision).toBe(revision);
+      const bytes = new TextEncoder().encode(
+        JSON.stringify(stored?.data) +
+          JSON.stringify(stored?.exdates) +
+          JSON.stringify(stored?.overrides),
+      ).byteLength;
+      expect(bytes).toBeLessThanOrEqual(8192);
+      expect(bytes).toBeGreaterThan(8192 - 300);
+    });
+
+    it("counts UTF-8 bytes, not characters", () => {
+      const editor = fake();
+      const { id } = editor.seed(SWIM);
+      let status = 200;
+      let revision = 1;
+      // 60 characters of 3 bytes each (a title is at most 60 characters).
+      const title = "\u4e00".repeat(60);
+      for (let week = 1; week <= 40 && status === 200; week += 1) {
+        status = call(
+          editor,
+          "PATCH",
+          `/api/parent/entries/${id}?scope=one&date=${sunday(week)}`,
+          {
+            revision,
+            entry: { ...SWIM, date: sunday(week), title, repeat: "none" },
+          },
+        ).status;
+        revision += 1;
+      }
+      expect(status).toBe(422);
+      const stored = editor.entries()[0];
+      const json =
+        JSON.stringify(stored?.data) +
+        JSON.stringify(stored?.exdates) +
+        JSON.stringify(stored?.overrides);
+      // Fewer than 8192 characters, and yet the next override was one too many bytes.
+      expect(json.length).toBeLessThan(8192);
+      expect(new TextEncoder().encode(json).byteLength).toBeLessThanOrEqual(
+        8192,
+      );
+    });
+
+    it("refuses an import with an oversized entry and stores nothing", () => {
+      const editor = fake();
+      editor.seed({ ...SWIM, title: "Keep" });
+      const doc = exportedDoc(editor);
+      const [first] = doc.entries;
+      const overrides = Object.fromEntries(
+        Array.from({ length: 60 }, (_, week) => [
+          sunday(week + 1),
+          {
+            ...SWIM,
+            date: sunday(week + 1),
+            title: "Swimming with training",
+            repeat: "none",
+          },
+        ]),
+      );
+      const answer = call(editor, "POST", "/api/parent/import?mode=replace", {
+        ...doc,
+        entries: [{ ...first, id: "big", overrides }],
+      });
+      expect(answer.status).toBe(422);
+      expect(answer.json).toMatchObject({
+        error: "limit_reached",
+        limit: "size",
+      });
+      expect(editor.entries().map((e) => e.data.title)).toEqual(["Keep"]);
+    });
+
+    it("checks the size after validation and before the entry count on create", () => {
+      const editor = fake(1);
+      editor.seed(SWIM);
+      // A full store still answers the invalid entry first.
+      expect(
+        errorOf(
+          call(editor, "POST", "/api/parent/entries", { ...SWIM, title: "" }),
+        ),
+      ).toBe("invalid_entry");
+      expect(
+        call(editor, "POST", "/api/parent/entries", SWIM).json,
+      ).toMatchObject({ error: "limit_reached", limit: "entries" });
+    });
+
+    it("refuses a seed that is over the limit", () => {
+      const editor = fake();
+      const overrides = Object.fromEntries(
+        Array.from({ length: 60 }, (_, week) => [
+          sunday(week + 1),
+          {
+            ...SWIM,
+            date: sunday(week + 1),
+            title: "Swimming with training",
+            repeat: "none",
+          },
+        ]),
+      );
+      expect(() => editor.seed(SWIM, { overrides })).toThrow(/size limit/);
+      expect(editor.entries()).toHaveLength(0);
+    });
+  });
+
+  describe("seed() goes through the shared entry rules", () => {
+    it("keeps valid exceptions and overrides sorted, an override wins over an exception", () => {
+      const editor = fake();
+      const moved = {
+        ...SWIM,
+        date: sunday(1),
+        repeat: "none",
+        startTime: "16:00",
+        endTime: "17:00",
+      };
+      const seeded = editor.seed(SWIM, {
+        exdates: [sunday(3), sunday(2), sunday(3), sunday(1)],
+        overrides: { [sunday(1)]: moved },
+      });
+      expect(seeded.exdates).toEqual([sunday(2), sunday(3)]);
+      expect(Object.keys(seeded.overrides)).toEqual([sunday(1)]);
+      expect(seeded.revision).toBe(1);
+    });
+
+    it.each([
+      [
+        "an exception that is no day of the series",
+        { exdates: ["2026-11-24"] },
+      ],
+      [
+        "an override that is no day of the series",
+        { overrides: { "2026-11-24": {} } },
+      ],
+      ["an override that repeats", { overrides: { [sunday(1)]: SWIM } }],
+      [
+        "an override of another kind",
+        {
+          overrides: {
+            [sunday(1)]: {
+              kind: "meal",
+              icon: "🍕",
+              title: "Pizza",
+              allDay: true,
+              date: sunday(1),
+              repeat: "none",
+              slot: "dinner",
+            },
+          },
+        },
+      ],
+      [
+        "an override with an unknown child",
+        {
+          overrides: {
+            [sunday(1)]: {
+              ...SWIM,
+              repeat: "none",
+              date: sunday(1),
+              childIds: ["nobody"],
+            },
+          },
+        },
+      ],
+    ])("throws for %s instead of storing it", (_name, extra) => {
+      const editor = fake();
+      expect(() => editor.seed(SWIM, extra)).toThrow(/Invalid seed/);
+      expect(editor.entries()).toHaveLength(0);
+    });
+
+    it("refuses exceptions and overrides on a single entry", () => {
+      const editor = fake();
+      const single = { ...SWIM, repeat: "none" };
+      expect(() => editor.seed(single, { exdates: [TODAY] })).toThrow(
+        /Invalid seed/,
+      );
+      expect(() =>
+        editor.seed(single, { overrides: { [TODAY]: single } }),
+      ).toThrow(/Invalid seed/);
+    });
+  });
+});

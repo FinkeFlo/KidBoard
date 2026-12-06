@@ -11,7 +11,6 @@ import {
   EDITOR_TEMPLATE_DAYS_BEFORE,
   type EditorAppItem,
   type EditorEntryInput,
-  EditorEntryInputSchema,
   type EditorGoogleItem,
   type EditorIssue,
   type EditorListResponse,
@@ -24,6 +23,7 @@ import {
   googleMealItem,
   importEntryParts,
   ImportModeSchema,
+  isDateKey,
   isOccurrenceDate,
   MAX_AGENDA_DAYS,
   MAX_APP_ENTRIES,
@@ -33,6 +33,7 @@ import {
   type PublicConfig,
   resolveTimedRange,
   setOverrideParts,
+  singleDayProblem,
   splitResolvable,
   todayInZone,
   updateEntryParts,
@@ -52,7 +53,8 @@ import { z } from "zod";
  * worker's store (`updateEntryParts`, `addExceptionParts`, `setOverrideParts`,
  * `importEntryParts`), answers with the same shapes and error codes
  * (409 `conflict` with `revision`, 422 `invalid_entry` with `issues`, 422
- * `limit_reached`, 404 `not_found`) and expands weekly series with exceptions and
+ * `limit_reached` for the entry count and the 8 KB entry size, 404 `not_found`) and
+ * expands weekly series with exceptions and
  * "only this day" overrides. It also keeps the weather setting of `/api/parent/weather`
  * (T-56: editor setting over the config's block, `{ off: true }` wins). Unlock and
  * session are the caller's (`isSession`). Not
@@ -133,6 +135,32 @@ export interface FakeEditor {
   writes: { method: string; path: string; query: string; body: unknown }[];
 }
 
+/**
+ * ADR-0014: at most 8 KB (UTF-8) per entry: data, exceptions and overrides together.
+ * Worker `MAX_ENTRY_BYTES` (`apps/worker/src/entries/entryStore.ts`; not in
+ * `@kidboard/shared`).
+ */
+export const FAKE_MAX_ENTRY_BYTES = 8 * 1024;
+
+/** Worker `MAX_IMPORT_REVISION` (2^40): the highest revision an import accepts. */
+const MAX_IMPORT_REVISION = 2 ** 40;
+/**
+ * Worker `IMPORT_REVISION_CLAMP` (2^30): an imported revision takes part in the new
+ * revision only up to this value.
+ */
+const IMPORT_REVISION_CLAMP = 2 ** 30;
+
+const encoder = new TextEncoder();
+
+/** Size of an entry as the worker counts it (`serialize` in `entryStore.ts`). */
+export function entryPartsBytes(parts: EntryParts): number {
+  return encoder.encode(
+    JSON.stringify(parts.data) +
+      JSON.stringify(parts.exdates) +
+      JSON.stringify(parts.overrides),
+  ).byteLength;
+}
+
 /** The envelope of a backup document; entries are checked by `importEntryParts`. */
 const ImportDocumentSchema = z.object({
   format: z.literal(ENTRY_EXPORT_FORMAT),
@@ -140,7 +168,7 @@ const ImportDocumentSchema = z.object({
   entries: z.array(
     z.object({
       id: z.string().min(1),
-      revision: z.number().int().min(1),
+      revision: z.number().int().min(1).max(MAX_IMPORT_REVISION),
       kind: z.enum(["event", "meal"]),
       data: z.unknown(),
       exdates: z.array(z.iso.date()).default([]),
@@ -150,6 +178,15 @@ const ImportDocumentSchema = z.object({
     }),
   ),
 });
+
+/** `PATCH` body: the revision the client edited and the new entry (worker: strict). */
+const PatchBodySchema = z.strictObject({
+  revision: z.number().int().min(1),
+  entry: z.unknown(),
+});
+
+/** `DELETE` query `revision`: a positive integer of at most 15 digits (worker regex). */
+const REVISION_QUERY_RE = /^[1-9]\d{0,14}$/;
 
 function error(
   status: number,
@@ -162,6 +199,11 @@ function error(
 /** 422 `invalid_entry` with at most 50 issues, like the worker. */
 function invalidEntry(issues: readonly EditorIssue[]): FakeResponse {
   return error(422, "invalid_entry", { issues: issues.slice(0, 50) });
+}
+
+/** 422 `limit_reached` for an entry over {@link FAKE_MAX_ENTRY_BYTES}, like the worker. */
+function tooLarge(): FakeResponse {
+  return error(422, "limit_reached", { limit: "size" });
 }
 
 /** The occurrence of a series on `date`: the rule's fields moved to that day. */
@@ -326,21 +368,13 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
       : { ok: false, response: invalidEntry(result.issues) };
   };
 
-  const create = (
-    data: EditorEntryInput,
-    extra: {
-      exdates?: string[];
-      overrides?: Record<string, EditorEntryInput>;
-    } = {},
-  ): AppEntryDto => {
+  const create = (parts: EntryParts): AppEntryDto => {
     const at = stamp();
     const entry: AppEntryDto = {
       id: crypto.randomUUID(),
       revision: 1,
-      kind: data.kind,
-      data,
-      exdates: [...(extra.exdates ?? [])].sort(),
-      overrides: { ...extra.overrides },
+      kind: parts.data.kind,
+      ...parts,
       createdAt: at,
       updatedAt: at,
     };
@@ -420,8 +454,9 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
     json: { entry, boardRefresh: BOARD_REFRESH_NOW },
   });
 
-  /** Stores the changed parts as the entry's next revision. */
+  /** Stores the changed parts as the entry's next revision (8 KB limit, like the worker). */
   const save = (entry: AppEntryDto, parts: EntryParts): FakeResponse => {
+    if (entryPartsBytes(parts) > FAKE_MAX_ENTRY_BYTES) return tooLarge();
     const next: AppEntryDto = {
       ...entry,
       ...parts,
@@ -433,45 +468,74 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
     return written(next);
   };
 
+  /**
+   * `scope` and `date` of a write, or the 400 the worker's query validator answers: a
+   * `date` must be a real day even for `scope=series`, `scope=one` needs one.
+   */
+  const scopeOf = (
+    query: URLSearchParams,
+  ):
+    | { ok: true; one: string | null }
+    | { ok: false; response: FakeResponse } => {
+    const scope = query.get("scope") ?? "series";
+    const date = query.get("date");
+    if (
+      (scope !== "one" && scope !== "series") ||
+      (date !== null && !isDateKey(date)) ||
+      (scope === "one" && date === null)
+    ) {
+      return { ok: false, response: error(400, "bad_request") };
+    }
+    return { ok: true, one: scope === "one" ? date : null };
+  };
+
+  /**
+   * Like the worker, everything that needs no stored entry is checked first (query,
+   * body, the entry against the config, a single day not repeating: 400/422) and only
+   * then the entry itself (404, 409, the rule, 8 KB).
+   */
   const handleEntry = (
     request: FakeRequest,
     id: string,
     query: URLSearchParams,
   ): FakeResponse => {
-    const entry = store.get(id);
-    const scope = query.get("scope") ?? "series";
-    const date = query.get("date");
-    if (scope !== "one" && scope !== "series") return error(400, "bad_request");
-    if (scope === "one" && date === null) return error(400, "bad_request");
     if (request.method === "PATCH") {
-      const body = parseJson(request.body);
-      const parsed = z
-        .object({ revision: z.number().int().min(1), entry: z.unknown() })
-        .safeParse(body?.value);
-      if (!parsed.success) return error(400, "bad_request");
+      const scoped = scopeOf(query);
+      if (!scoped.ok) return scoped.response;
+      const body = PatchBodySchema.safeParse(parseJson(request.body)?.value);
+      if (!body.success) return error(400, "bad_request");
+      const valid = validate(body.data.entry);
+      if (!valid.ok) return valid.response;
+      if (scoped.one !== null) {
+        const problem = singleDayProblem(valid.entry);
+        if (problem !== null) return invalidEntry([problem]);
+      }
+      const entry = store.get(id);
       if (entry === undefined) return error(404, "not_found");
-      if (parsed.data.revision !== entry.revision) {
+      if (body.data.revision !== entry.revision) {
         return error(409, "conflict", { revision: entry.revision });
       }
-      const valid = validate(parsed.data.entry);
-      if (!valid.ok) return valid.response;
-      if (scope === "one" && date !== null) {
-        const parts = setOverrideParts(entry, date, valid.entry);
+      if (scoped.one !== null) {
+        const parts = setOverrideParts(entry, scoped.one, valid.entry);
         return parts.ok ? save(entry, parts.value) : invalidEntry(parts.issues);
       }
       return save(entry, updateEntryParts(entry, valid.entry));
     }
     if (request.method === "DELETE") {
-      const revision = Number(query.get("revision"));
-      if (!Number.isInteger(revision) || revision < 1) {
+      const scoped = scopeOf(query);
+      if (!scoped.ok) return scoped.response;
+      const revisionText = query.get("revision");
+      if (revisionText === null || !REVISION_QUERY_RE.test(revisionText)) {
         return error(400, "bad_request");
       }
+      const revision = Number(revisionText);
+      const entry = store.get(id);
       if (entry === undefined) return error(404, "not_found");
       if (revision !== entry.revision) {
         return error(409, "conflict", { revision: entry.revision });
       }
-      if (scope === "one" && date !== null) {
-        const parts = addExceptionParts(entry, date);
+      if (scoped.one !== null) {
+        const parts = addExceptionParts(entry, scoped.one);
         return parts.ok ? save(entry, parts.value) : invalidEntry(parts.issues);
       }
       store.delete(id);
@@ -498,15 +562,36 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
     }
     const prepared = importEntryParts(doc.data.entries);
     if (!prepared.ok) return invalidEntry(prepared.issues);
+    if (
+      prepared.value.some(
+        (parts) => entryPartsBytes(parts) > FAKE_MAX_ENTRY_BYTES,
+      )
+    ) {
+      return tooLarge();
+    }
     // Like the worker: `updated` = ids stored before the import, in either mode.
     const updated = doc.data.entries.filter((entry) =>
       store.has(entry.id),
     ).length;
+    // The base revision is the highest one stored before the import (also before a
+    // replace clears the store), so every imported entry gets a revision above every
+    // old one and a client holding an old revision gets a conflict. `createdAt` stays
+    // the document's, `updatedAt` is the import time (`entryStore.ts` `importAll`).
+    const base = Math.max(0, ...[...store.values()].map((e) => e.revision));
+    const at = stamp();
     if (mode.data === "replace") store.clear();
     for (const [i, parts] of prepared.value.entries()) {
       const entry = doc.data.entries[i];
       if (entry === undefined) continue;
-      store.set(entry.id, { ...entry, ...parts });
+      store.set(entry.id, {
+        id: entry.id,
+        revision:
+          Math.max(base, Math.min(entry.revision, IMPORT_REVISION_CLAMP)) + 1,
+        kind: parts.data.kind,
+        ...parts,
+        createdAt: entry.createdAt,
+        updatedAt: at,
+      });
     }
     return {
       status: 200,
@@ -568,10 +653,17 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
         if (body === null) return error(400, "bad_request");
         const valid = validate(body.value);
         if (!valid.ok) return valid.response;
+        const parts: EntryParts = {
+          data: valid.entry,
+          exdates: [],
+          overrides: {},
+        };
+        // Size before count, as the worker's `create`.
+        if (entryPartsBytes(parts) > FAKE_MAX_ENTRY_BYTES) return tooLarge();
         if (store.size >= maxEntries) {
           return error(422, "limit_reached", { limit: "entries" });
         }
-        return written(create(valid.entry), 201);
+        return written(create(parts), 201);
       }
       return error(404, "not_found");
     }
@@ -637,18 +729,35 @@ export function createFakeEditor(options: FakeEditorOptions): FakeEditor {
     },
     entries: () => [...store.values()].map((entry) => structuredClone(entry)),
     seed(data, extra = {}) {
+      const fail = (what: string, issues: readonly EditorIssue[]): never => {
+        throw new Error(`Invalid seed ${what}: ${JSON.stringify(issues)}`);
+      };
+      // Like the worker's `create` and `setOverride`: entry and overrides against the
+      // config, then the shared rules for exceptions and overrides (a series' days only).
       const valid = parseEditorEntryInput(data, config());
-      if (!valid.ok) {
-        throw new Error(`Invalid seed entry: ${JSON.stringify(valid.issues)}`);
-      }
-      const overrides: Record<string, EditorEntryInput> = {};
+      if (!valid.ok) return fail("entry", valid.issues);
+      const overrides: Record<string, unknown> = {};
       for (const [date, value] of Object.entries(extra.overrides ?? {})) {
-        overrides[date] = EditorEntryInputSchema.parse(value);
+        const override = parseEditorEntryInput(value, config());
+        if (!override.ok) return fail(`override ${date}`, override.issues);
+        overrides[date] = override.entry;
       }
-      return create(valid.entry, {
-        ...(extra.exdates === undefined ? {} : { exdates: extra.exdates }),
-        overrides,
-      });
+      const prepared = importEntryParts([
+        {
+          id: "seed",
+          kind: valid.entry.kind,
+          data: valid.entry,
+          exdates: extra.exdates ?? [],
+          overrides,
+        },
+      ]);
+      const parts = prepared.ok ? prepared.value[0] : undefined;
+      if (!prepared.ok) return fail("entry", prepared.issues);
+      if (parts === undefined) throw new Error("Invalid seed entry");
+      if (entryPartsBytes(parts) > FAKE_MAX_ENTRY_BYTES) {
+        throw new Error("Invalid seed entry: over the entry size limit");
+      }
+      return create(parts);
     },
     setFeedUrl(value) {
       feedUrl = value;

@@ -8,6 +8,7 @@ import {
   TimeOfDaySchema,
   TimeZoneSchema,
 } from "../primitives";
+import { hasSecretTokenFormat } from "../secretToken";
 import { BRING_MAX } from "../title/parseBringList";
 import {
   EDITOR_TITLE_MAX,
@@ -156,6 +157,20 @@ export const EditorListResponseSchema = z.object({
 });
 export type EditorListResponse = z.output<typeof EditorListResponseSchema>;
 
+/** Start of the feed URL; the secret token follows (the worker's `feedPath`). */
+const FEED_URL_PREFIX = "/api/feed.ics?token=";
+
+/**
+ * Whether `value` is `/api/feed.ics?token=<token>` with a token in the shared secret
+ * token format (`hasSecretTokenFormat`: 32 to 256 of `A-Z a-z 0-9 _ -`), nothing after it.
+ */
+function isFeedUrl(value: string): boolean {
+  return (
+    value.startsWith(FEED_URL_PREFIX) &&
+    hasSecretTokenFormat(value.slice(FEED_URL_PREFIX.length))
+  );
+}
+
 /**
  * `GET /api/parent/feed` (ADR-0014 "Getting data out"): the relative URL of the phone
  * feed, `/api/feed.ics?token=<token>`, present only while the feed is configured. The token
@@ -164,7 +179,7 @@ export type EditorListResponse = z.output<typeof EditorListResponseSchema>;
 export const ParentFeedResponseSchema = z.object({
   feedUrl: z
     .string()
-    .regex(/^\/api\/feed\.ics\?token=[A-Za-z0-9_-]{32,256}$/)
+    .refine(isFeedUrl, { error: "Not a feed URL with a valid token" })
     .optional(),
 });
 export type ParentFeedResponse = z.output<typeof ParentFeedResponseSchema>;
