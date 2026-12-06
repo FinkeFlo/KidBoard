@@ -1044,7 +1044,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
      amended; CONFIG, DEPLOY, README (EN + DE), `.dev.vars.example` and the deploy-button
      variable description say 4 to 12 digits and explain the warning.
 
-- [ ] **T-60 Week view: polish today's column and the issue #5 follow-ups** (risk: **high** → Opus for 60a, medium for 60b/60c, deps: T-27a, T-35, T-36)
+- [x] **T-60 Week view: polish today's column and the issue #5 follow-ups** (risk: **high** → Opus for 60a, medium for 60b/60c, deps: T-27a, T-35, T-36)
   Goal: the minor UI/UX follow-ups collected in GitHub issue #5 (M10 and T-27a test rounds),
   worked in three sequential batches that share `EventTile`, `eventTileSizes` and the capacity
   maths (so never in parallel), each with its own builder/reviewer round and commit.
@@ -1085,6 +1085,13 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
     2. The week view shows an evening 🎒 cue on today's column (tomorrow's bring list per
        child), from the same `buildBringReminder`, outside the measured tile list so the
        capacity accounts for it; labelled region with every child and icon in its name.
+  Outcome: done in three commits (60a `cda7769` + CI fix `48e4565`, 60b `d02b758`, 60c). Deliberately not done:
+  the week's 🎒 area has no morning variant (the plan says evening; in the morning it cost a normal day a
+  tile size step and repeated the chips of the tiles above it; the overview keeps both); no 32px chip size
+  (28px is the plan's floor); narrow stacked week tiles with four or more children (three badges + "+N")
+  can still overflow as on HEAD (no screen has them in the demo or e2e data); the overview's `compact`
+  tile with four children can cut a title without an ellipsis as before (a shared fix would change the
+  overview layout).
   Acceptance (all batches): ARCHITECTURE sections for the week view, the 🎒 area and the
   skeleton updated; docs/screenshots regenerated where the generated pictures change; issue
   #5 checkboxes ticked and the issue closed with a summary comment; items deliberately
