@@ -771,6 +771,11 @@ often). Merge rules 1–6 of M5b apply. The editor is a parent surface: touch ta
      auto-lock, offline); screenshots `docs/screenshots/editor-*` (light/night).
   3. ~~User docs~~ deferred by the maintainer until the editor is final (README/DEPLOY/CONFIG
      sections for the editor, PIN, D1, backup and phone feed follow in a later task).
+     *Delivered without a task of its own:* README EN + DE "The parent editor" / "Der
+     Eltern-Editor" section (2026-11-23), CONFIG EN + DE (PIN, D1, lockout, feed token,
+     weather in the editor) and DEPLOY EN + DE (from T-40/T-46b on), refined in T-53, T-56,
+     T-57 and T-59; the T-28 pre-release review (2026-12-06) found them present and
+     accurate.
 
 - [x] **T-46b Lean deploy form: Google calendars optional** (risk: **high** → Opus, deps: T-46, M11 click-test round 1)
   Acceptance:
@@ -787,7 +792,8 @@ often). Merge rules 1–6 of M5b apply. The editor is a parent surface: touch ta
   4. Web: board, week view, meals and editor work with zero configured calendars (no meal
      calendar → app meals only; Google template list empty); tests in shared, worker and
      web; e2e/demo unchanged or extended; `docs/DEPLOY*.md` and `docs/CONFIG.md` adjust only
-     the rows/sentences that became wrong (full editor docs stay deferred).
+     the rows/sentences that became wrong (full editor docs stay deferred; delivered later,
+     see T-46.3).
   5. ADR-0014 notes that app entries are the default source and Google feeds are optional.
 
 **M11 exit:** milestone review by `reviewer-opus` (write auth, lockout, D1 data integrity,
@@ -974,8 +980,12 @@ and re-checked by Sonnet until no blocking findings; CI green.
   Acceptance: full review by `reviewer-opus`; gitleaks over full history clean;
   `pnpm audit --prod` without high/critical; release-please release `v1.0.0` published;
   branch-protection settings documented/applied; `CLAUDE.md` switched to PR workflow;
-  M7+ plan refined. (M3 follow-up) release-please `initial-version` set (e.g. `0.1.0`) so it never proposes
-  1.0.0 early; maintainer enables "Allow GitHub Actions to create and approve pull requests". (Pre-release) release-please runs only on manual dispatch; the maintainer cuts the release, then the `push` trigger is restored.
+  M7+ plan refined. (M3 follow-up, reworded 2026-12-06) No release-please `initial-version`:
+  the manifest stays at `0.0.0` (`bump-minor-pre-major`); v1.0.0 is forced explicitly by an empty commit with a
+  `Release-As: 1.0.0` footer (maintainer decision 2026-12-06; nothing stays in the config),
+  and the release procedure is documented in `docs/RELEASING.md` (how the release PR gets
+  through the required checks, the second dispatch that creates the tag and the GitHub
+  release); maintainer enables "Allow GitHub Actions to create and approve pull requests". (Pre-release) release-please runs only on manual dispatch; the maintainer cuts the release, then the `push` trigger is restored.
 
 ## M13 – Review follow-ups
 
@@ -1126,12 +1136,26 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
 
 ## M7+ – Later (not in MVP)
 
+Sketches only (refined 2026-12-06): no order, no dates, no commitment; each becomes tasks
+with full acceptance criteria when the maintainer picks it up.
+
 * **M10 School, later** (the rest of M10 after T-33–T-38, if wanted): optional
   school-holiday feed (public iCal per region) that hides events marked `#schule` during
   holidays; a full timetable as a separate per-child view (all subjects would crowd the board).
+  Risk: medium (holiday feed: iCal/recurrence and time zones → **high**). Deps: M10, ADR-0010.
+  Sketch: a region's holiday feed is configured server-side like other feeds (no URL in the
+  client); on a holiday `#schule` events and the 🎒 area are hidden, everything else stays;
+  the timetable view opens per child and never crowds the overview.
 * **M7 Routines** – routine checklist (e.g. brush teeth, get dressed) with reward stars,
   stored locally on the tablet; optional emoji asset set (ADR-0009).
+  Risk: medium. Deps: none beyond v1.0.0 (local storage only, no worker or D1 change).
+  Sketch: icon-first steps a child can tick with ≥ 64 px targets; progress and stars live
+  only on that tablet and reset per day in the configured zone; works offline; i18n DE + EN.
 * **M8 Parent mode** – PIN-protected settings overlay (refresh, night mode override, locale); reuses the M11 parent lock (ADR-0013).
+  Risk: **high** (auth). Deps: M11 parent lock and sessions (ADR-0013, ADR-0017).
+  Sketch: opens only through the existing PIN pad and lockout, no second PIN or session
+  type; settings apply to the board without a redeploy; children cannot reach it.
+* **Vercel as a second hosting provider** (formerly T-26) – also later, tracked as issue #3.
 
 ---
 
@@ -1139,6 +1163,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
 
 | Date | Change | Reason |
 |---|---|---|
+| 2026-12-06 | T-28: the `initial-version` follow-up reworded (no `initial-version`, manifest stays `0.0.0`, v1.0.0 forced by an empty commit with a `Release-As: 1.0.0` footer, release procedure in `docs/RELEASING.md`; the release PR's `pull_request` runs wait for "Approve workflows to run" (fallbacks: close and reopen, admin bypass); checks of `workflow_dispatch` runs do not satisfy required checks); T-46.3 and T-46b.4 note where the deferred editor user docs were delivered (README, CONFIG, DEPLOY EN + DE); "M7+ – Later" gets short sketches with risk class and dependencies for M7, M8 and the school follow-ups, plus a pointer to issue #3 (Vercel) | Pre-release review by reviewer-opus: `initial-version` 0.1.0 as written would have made the first release 0.1.0; stale "later task" notes; M7+ refinement is a T-28 criterion |
 | 2026-12-06 | New T-61 in M13 (before T-28): align the demo and e2e mocks and the shared feed-URL schema with the worker (issue #18) | Follow-ups of the T-50/T-55 reviews, left out while the files were edited for T-56; no plan task existed |
 | 2026-12-05 | New T-60 in M13 (before T-28), three batches 60a–60c: the minor week-view/tile/skeleton/🎒-cue follow-ups of issue #5; supersedes T-27a's time-of-day badge on the emoji corner in `week-small`/`week-slim` and T-36.3's chip sizes (28px, week-slim 24px) | Issue #5 collects the polish items of the M10 and T-27a UI/UX test rounds; no plan task existed for it |
 | 2026-11-22 | Initial plan | Phase 0 |

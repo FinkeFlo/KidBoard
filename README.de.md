@@ -170,10 +170,12 @@ Schritt für Schritt, der Weg über die Kommandozeile, eigene Domain und Logs:
 
 ## Wetter
 
-Einen Ort in `KIDBOARD_CONFIG` eintragen, zum Beispiel `"weather": { "place": "Hamburg",
-"country": "DE" }`. Die Vorhersage kommt von [Open-Meteo.com](https://open-meteo.com/) (ohne
-Konto und Schlüssel) und wird von deinem Server abgerufen; der Ort erreicht das Tablet nie.
-Details und die Anzieh-Regeln: [docs/CONFIG.de.md](docs/CONFIG.de.md#wetter).
+Der einfache Weg: im Eltern-Editor im Abschnitt "Wetter" einschalten (Ort und °C oder °F,
+ohne JSON). Oder einen Ort in `KIDBOARD_CONFIG` eintragen, zum Beispiel `"weather": {
+"place": "Hamburg", "country": "DE" }`. Die Vorhersage kommt von
+[Open-Meteo.com](https://open-meteo.com/) (ohne Konto und Schlüssel) und wird von deinem
+Server abgerufen; das Board bekommt den Ort nie. Details und die Anzieh-Regeln:
+[docs/CONFIG.de.md](docs/CONFIG.de.md#wetter).
 
 ## Optional: Google Kalender
 

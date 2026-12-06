@@ -30,3 +30,15 @@
     push. GitHub marks the PRs merged or Dependabot closes them as obsolete.
   * A grouped tooling bump can add lint rules (typescript-eslint 8.74 flagged the
     deprecated zod `message` option): fix the code in the same commit, never relax the rule.
+* **Branch protection on `main`** (amendment 2026-12-06, state as applied and read back
+  with `gh api repos/FinkeFlo/KidBoard/branches/main/protection`):
+  * Required status checks: "Lint, typecheck, test, build", "E2E smoke tests",
+    "Screenshots", "Secret scan (gitleaks)"; `strict` (branch must be up to date) off.
+    CodeQL is deliberately not required: it is skipped on some runs.
+  * Pull request required with 0 approvals; conversation resolution required; force pushes
+    and branch deletion forbidden.
+  * `enforce_admins` off: the maintainer (admin) can still push directly to `main` until
+    v1.0.0, and can merge a release PR whose checks have not run yet (for PRs opened with
+    the `GITHUB_TOKEN` the `pull_request` runs wait for "Approve workflows to run", see
+    `docs/RELEASING.md`).
+  * Enforcing the rules for admins and switching to the PR workflow come after v1.0.0.

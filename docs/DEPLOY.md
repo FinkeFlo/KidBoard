@@ -242,13 +242,15 @@ which Workers Static Assets applies to all static responses:
 
 ## How this guide was verified
 
-Without a Cloudflare account (no real deploy): `pnpm exec wrangler deploy --dry-run`
-(also in CI) and `pnpm deploy:cloudflare --dry-run` with the root config; `wrangler dev`
-with fake secrets (`TESTONLY-not-a-secret` token, calendars from `fixtures/ics` on a local
-HTTP server), `curl` against `/api/health`, `/api/config`, `/api/agenda` (with and without
-token) and the static paths (`Cache-Control`, `_headers`), and a headless Chromium opening
-`/?key=…` (token stored and stripped, service worker active, zero CSP violations). Option B without
-git: an archive of the repository without `.git`, unpacked, ran `pnpm install` (the git
-hooks are skipped), `pnpm build` and `pnpm deploy:cloudflare --dry-run`. The
+Without a Cloudflare account (no real deploy): `pnpm exec wrangler deploy --dry-run` (also
+in CI) and `pnpm deploy:cloudflare --dry-run` with the root config; `wrangler dev` with fake
+secrets (a throw-away access token, calendars from `fixtures/ics` on a local HTTP server;
+that check predates the current token rule, so repeating it needs a throw-away token of 32
+to 256 characters, [rules](CONFIG.md#secrets-and-environment-variables)), `curl` against
+`/api/health`, `/api/config`, `/api/agenda` (with and without token) and the static paths
+(`Cache-Control`, `_headers`), and a headless Chromium opening `/?key=…` (token stored and
+stripped, service worker active, zero CSP violations). Option B without git: an archive of
+the repository without `.git`, unpacked, ran `pnpm install` (the git hooks are skipped),
+`pnpm build` and `pnpm deploy:cloudflare --dry-run`. The
 button flow, Workers Builds and the production log behaviour follow the Cloudflare docs and
 need a real account to confirm.

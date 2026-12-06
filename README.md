@@ -160,10 +160,11 @@ Changes show up on the board right after saving.
 
 ## Weather
 
-Add a place to `KIDBOARD_CONFIG`, for example `"weather": { "place": "Hamburg", "country":
-"DE" }`. The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (no account, no
-key), fetched by your server; the place never reaches the tablet. Details and the clothing
-rules: [docs/CONFIG.md](docs/CONFIG.md#weather).
+The easy way: switch it on in the parent editor, section "Weather" (town and °C or °F, no
+JSON). Or add a place to `KIDBOARD_CONFIG`, for example `"weather": { "place": "Hamburg",
+"country": "DE" }`. The forecast comes from [Open-Meteo.com](https://open-meteo.com/) (no
+account, no key), fetched by your server; the board never receives the place. Details and
+the clothing rules: [docs/CONFIG.md](docs/CONFIG.md#weather).
 
 ## Optional: Google Calendar
 

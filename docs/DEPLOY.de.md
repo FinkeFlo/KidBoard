@@ -253,12 +253,15 @@ Workers Static Assets auf alle statischen Antworten anwendet:
 ## Wie diese Anleitung geprüft wurde
 
 Ohne Cloudflare-Konto (kein echter Deploy): `pnpm exec wrangler deploy --dry-run` (auch in
-der CI) und `pnpm deploy:cloudflare --dry-run` mit der Root-Konfiguration; `wrangler dev` mit
-Fake-Secrets (Token `TESTONLY-not-a-secret`, Kalender aus `fixtures/ics` über einen lokalen
-HTTP-Server), `curl` gegen `/api/health`, `/api/config`, `/api/agenda` (mit und ohne Token)
-und die statischen Pfade (`Cache-Control`, `_headers`) sowie ein Headless-Chromium, der
-`/?key=…` öffnet (Token gespeichert und entfernt, Service Worker aktiv, keine
-CSP-Verstöße). Variante B ohne git: ein entpacktes Archiv des Repositorys ohne `.git` lief
-mit `pnpm install` (die Git-Hooks werden übersprungen), `pnpm build` und
+der CI) und `pnpm deploy:cloudflare --dry-run` mit der Root-Konfiguration; `wrangler dev`
+mit Fake-Secrets (ein Wegwerf-Zugriffstoken, Kalender aus `fixtures/ics` über einen lokalen
+HTTP-Server; diese Prüfung lief vor der heutigen Token-Regel, eine Wiederholung braucht ein
+Wegwerf-Token mit 32 bis 256 Zeichen,
+[Regeln](CONFIG.de.md#secrets-und-umgebungsvariablen)), `curl` gegen `/api/health`,
+`/api/config`, `/api/agenda` (mit und ohne Token) und die statischen Pfade (`Cache-Control`,
+`_headers`) sowie ein Headless-Chromium, der `/?key=…` öffnet (Token gespeichert und
+entfernt, Service Worker aktiv, keine CSP-Verstöße). Variante B ohne git: ein entpacktes
+Archiv des Repositorys ohne `.git` lief mit `pnpm install` (die Git-Hooks werden
+übersprungen), `pnpm build` und
 `pnpm deploy:cloudflare --dry-run`. Button-Ablauf, Workers Builds und das Log-Verhalten in Produktion folgen der
 Cloudflare-Doku und lassen sich nur mit einem echten Konto bestätigen.
