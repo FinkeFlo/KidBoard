@@ -979,7 +979,7 @@ and re-checked by Sonnet until no blocking findings; CI green.
 
 ## M13 – Review follow-ups
 
-Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28). T-59 is a maintainer request on the parent lock (before T-28). T-60 collects the issue #5 week-view polish (before T-28).
+Follow-ups from the repository, security and simplification review of 2026-11-26; T-58 follows the v1.0.0 release (T-28). T-59 is a maintainer request on the parent lock (before T-28). T-60 collects the issue #5 week-view polish (before T-28). T-61 aligns the test doubles with the worker (issue #18).
 
 - [x] **T-50 Worker security** (risk: **high** → Opus, deps: M11)
   Wrong PINs count since the last right PIN (every 5th locks, 15 min doubling to 2 h), every
@@ -1097,6 +1097,26 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
   #5 checkboxes ticked and the issue closed with a summary comment; items deliberately
   skipped are named with a reason in `docs/PROGRESS.md`.
 
+- [ ] **T-61 Test doubles mirror the worker (issue #18)** (risk: medium, deps: T-50, T-55, T-59)
+  Goal: the demo server and the e2e mock behave like the worker after T-50/T-55, and the
+  shared API schema reuses the shared secret-token rule. Test doubles and one shared schema
+  only; the deployed worker does not change.
+  Acceptance:
+  1. `apps/web/demo/demoApi.ts` and `apps/web/e2e/mockApi.ts` model the lockout of
+     ADR-0013 as the worker does (`apps/worker/src/parent/lockout.ts`): wrong PINs count
+     since the last right PIN and never age out; every 5th locks for 15 min, doubling per
+     further lockout without a right PIN (30, 60, 120 min, capped at 2 h); a right PIN
+     resets the count and the level; `429 parent_lockout` + `Retry-After` during a lockout.
+  2. `apps/web/demo/fakeEditorApi.ts` like the worker's `EntryStore`/routes: import keeps
+     the document's `revision` and `updatedAt` as the worker does; PATCH/DELETE validate
+     the input before answering not_found/conflict; the 8 KB entry limit; `seed()` goes
+     through the shared entry rules (`entryRules.ts`) instead of bypassing them.
+  3. `packages/shared/src/editor/api.ts` reuses `hasSecretTokenFormat`/the constants of
+     `packages/shared/src/secretToken.ts` for the feed URL token (shared stays runtime-agnostic).
+  4. Tests pin the mock-vs-worker parity where cheap (same scenarios against the worker
+     rule and the doubles); existing e2e adjusted only where the lockout model changes.
+  5. Issue #18 closed with a summary naming anything deliberately left out.
+
 - [ ] **T-58 Prebuilt release package for deploys without Git** (risk: medium, deps: T-28)
   Goal: attach a ready-built bundle (worker + assets) to each GitHub release, so a parent can
   deploy with one command and no build on their machine.
@@ -1119,6 +1139,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
 
 | Date | Change | Reason |
 |---|---|---|
+| 2026-12-06 | New T-61 in M13 (before T-28): align the demo and e2e mocks and the shared feed-URL schema with the worker (issue #18) | Follow-ups of the T-50/T-55 reviews, left out while the files were edited for T-56; no plan task existed |
 | 2026-12-05 | New T-60 in M13 (before T-28), three batches 60a–60c: the minor week-view/tile/skeleton/🎒-cue follow-ups of issue #5; supersedes T-27a's time-of-day badge on the emoji corner in `week-small`/`week-slim` and T-36.3's chip sizes (28px, week-slim 24px) | Issue #5 collects the polish items of the M10 and T-27a UI/UX test rounds; no plan task existed for it |
 | 2026-11-22 | Initial plan | Phase 0 |
 | 2026-11-26 | Weather task renumbered T-50 → T-56 (T-50–T-55 are taken by the open follow-up PRs #7–#11). New T-56 (after M9, before T-28): weather place, unit and on/off in the parent editor, stored in D1 `kb_meta` over the config default; ADR-0016; T-28 also depends on T-56 | Maintainer: weather "missing" because the config had no `weather` block; parents should not have to edit JSON for it |
