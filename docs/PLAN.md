@@ -1097,7 +1097,7 @@ Follow-ups from the repository, security and simplification review of 2026-11-26
   #5 checkboxes ticked and the issue closed with a summary comment; items deliberately
   skipped are named with a reason in `docs/PROGRESS.md`.
 
-- [ ] **T-61 Test doubles mirror the worker (issue #18)** (risk: medium, deps: T-50, T-55, T-59)
+- [x] **T-61 Test doubles mirror the worker (issue #18)** (risk: medium, deps: T-50, T-55, T-59)
   Goal: the demo server and the e2e mock behave like the worker after T-50/T-55, and the
   shared API schema reuses the shared secret-token rule. Test doubles and one shared schema
   only; the deployed worker does not change.
