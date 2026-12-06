@@ -1,4 +1,6 @@
 import { type EventStatus, type TileSize } from "../components/EventTile";
+import { bringAreaRem } from "../day/BringArea";
+import type { BringWhen } from "../day/buildBringReminder";
 import {
   COLUMN_GAP_REM,
   SUMMARY_ROW_REM,
@@ -176,4 +178,77 @@ export function fitWeekColumn<T extends { status: EventStatus }>(
     hidden: upcoming.slice(tiles),
     stripRows: stripRows(shown, smallest, strip + 1),
   };
+}
+
+/** The list's vertical padding in a week column (`pt-2 pb-1.5`). */
+export const WEEK_LIST_PAD_REM = 0.5 + 0.375;
+
+/**
+ * Content height in rem of a week column's list when its body (list and 🎒 area together,
+ * `bodyRem`) holds an area of `rows` rows: the body less the gap to the area (`gap-2`),
+ * the area and the list's padding.
+ */
+export function weekListRem(
+  bodyRem: number,
+  rows: number,
+  when: BringWhen,
+): number {
+  return (
+    bodyRem -
+    COLUMN_GAP_REM -
+    bringAreaRem(rows, when, "week") -
+    WEEK_LIST_PAD_REM
+  );
+}
+
+/**
+ * How many rows today's compact 🎒 area (T-60c) draws in a week column whose body (list
+ * and area) is `bodyRem` high (`null`: not measured, then one row per group). The tiles
+ * come first, as with the "done" strip's rows (T-60b): the column is fitted with a
+ * one-row area, and the area grows one row at a time only while the fit keeps the same
+ * tile size and the same tiles, past events and "+N" (it takes the height the tiles
+ * leave over; the strip's extra rows get what is left after it), and only while the
+ * list's content still fits beside it. So the area gives way to one row before a tile
+ * would shrink or fold, and never costs a tile its slot beyond that one row. `items`, `bring`, `sizes` and `stripAreaRem` as for {@link fitWeekColumn}.
+ */
+export function weekBringRows<T extends { status: EventStatus }>(
+  groups: number,
+  when: BringWhen,
+  bodyRem: number | null,
+  items: readonly T[],
+  bring: readonly T[] = [],
+  sizes: readonly TileSize[] = WEEK_WIDE_SIZES,
+  stripAreaRem: number | null = null,
+): number {
+  if (groups <= 0) return 0;
+  if (bodyRem === null) return groups;
+  const fit = (rows: number): WeekFit<T> =>
+    fitWeekColumn(
+      items,
+      weekListRem(bodyRem, rows, when),
+      bring,
+      sizes,
+      stripAreaRem,
+    );
+  const base = fit(1);
+  let rows = 1;
+  while (rows < groups) {
+    const next = fit(rows + 1);
+    const summaries =
+      (next.past.length > 0 ? 1 : 0) + (next.hidden.length > 0 ? 1 : 0);
+    if (
+      next.size !== base.size ||
+      next.visible.length !== base.visible.length ||
+      next.past.length !== base.past.length ||
+      next.hidden.length !== base.hidden.length ||
+      // A column too short for even its summaries shows the same fit at any height:
+      // the area then keeps one row rather than grow past the column.
+      weekRowsRem(next.visible, next.size, summaries, bring) >
+        weekListRem(bodyRem, rows + 1, when) + 1e-6
+    ) {
+      break;
+    }
+    rows += 1;
+  }
+  return rows;
 }

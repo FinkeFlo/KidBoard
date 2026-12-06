@@ -6,7 +6,7 @@ import type { ClothingRowModel } from "./buildBoardWeather";
 import { ClothingIcon, EMOJI_BOX } from "./ClothingIcon";
 import { temperatureText, WEATHER_PILL, weatherName } from "./WeatherChip";
 
-/** Test hook of the row's "→" (the 🎒 area's is `bring-arrow`). */
+/** Test hook of the row's "→". */
 const ARROW_TEST_ID = "clothing-arrow";
 
 /**

@@ -350,18 +350,37 @@ test.describe("week view", () => {
         .click();
       const today = page.locator("[data-testid=day-column][data-today=true]");
       await expect(today.getByTestId("event-tile")).toHaveCount(4);
+      // The dentist's bring list is for today: the week has no 🎒 area in the morning
+      // (only in the evening, for tomorrow, T-60c), so the tiles keep the whole column.
+      await expect(page.getByTestId("bring-area")).toHaveCount(0);
       // The picture beside the text, a title of up to two lines.
       await expect(today).toHaveAttribute("data-size", /^week-wide(-dense)?$/u);
       const titles = await today.getByTestId("tile-title").evaluateAll((all) =>
         all.map((title) => {
           const line = title.parentElement as HTMLElement;
           const css = getComputedStyle(line);
+          const lineHeight = parseFloat(css.lineHeight);
+          // Lines the text needs, counted from its line boxes (a range over the text
+          // ignores glyph ink below the last line, which `scrollHeight` would count).
+          const range = document.createRange();
+          range.selectNodeContents(title);
+          const tops = [...range.getClientRects()]
+            .filter((rect) => rect.width > 0)
+            .map((rect) => rect.top)
+            .sort((a, b) => a - b);
+          const needed = tops.filter(
+            (top, i) => i === 0 || top - (tops[i - 1] ?? top) > lineHeight / 2,
+          ).length;
+          const shown = Math.round(
+            line.getBoundingClientRect().height / lineHeight,
+          );
           return {
             text: title.textContent,
-            lines: Math.round(
-              line.getBoundingClientRect().height / parseFloat(css.lineHeight),
-            ),
-            cut: line.scrollHeight > line.clientHeight + 1,
+            lines: shown,
+            // Cut: the text needs more lines than are shown (the clamp hides the rest).
+            cut:
+              line.scrollHeight - line.clientHeight > lineHeight / 2 ||
+              needed > shown,
             clamp: css.webkitLineClamp,
             ellipsis: css.textOverflow,
           };
@@ -531,6 +550,8 @@ test.describe("week view", () => {
       await page.getByRole("button", { name: "Week" }).click();
       const today = page.locator("[data-testid=day-column][data-today=true]");
       await expect(today.getByTestId("event-tile")).toHaveCount(count);
+      // Today's bring list: no 🎒 area in the week before the evening (T-60c).
+      await expect(page.getByTestId("bring-area")).toHaveCount(0);
       // Three tiles keep the first step, four the second (both two-line titles).
       await expect(today).toHaveAttribute(
         "data-size",

@@ -431,6 +431,27 @@ const CROWDED_DAYS: MockEvent[] = [4, 5].flatMap((day) => {
   ];
 });
 
+/**
+ * Icons the overview's 🎒 area packs at the fixed 12:00 (morning window): the bring lists
+ * of today's timed events that start later, deduplicated per child (and for everyone).
+ * The week shows no area then (T-60c: evening only); this proves the case is real.
+ */
+function morningBringIcons(events: readonly MockEvent[]): number {
+  const groups = new Map<string, Set<string>>();
+  for (const event of events) {
+    if ((event.day ?? 0) !== 0 || event.time === null) continue;
+    if (event.time <= "12:00" || event.bring === undefined) continue;
+    const owners =
+      (event.childIds ?? []).length === 0 ? [""] : (event.childIds ?? []);
+    for (const owner of owners) {
+      const icons = groups.get(owner) ?? new Set<string>();
+      for (const icon of event.bring) icons.add(icon);
+      groups.set(owner, icons);
+    }
+  }
+  return [...groups.values()].reduce((sum, icons) => sum + icons.size, 0);
+}
+
 for (let count = 1; count <= 12; count += 1) {
   const locale = count % 2 === 0 ? "de" : "en";
   test(`week: ${String(count)} events today with bring lists (${locale}) fit without loss`, async ({
@@ -495,6 +516,12 @@ for (let count = 1; count <= 12; count += 1) {
       expect(first / width).toBeGreaterThan(1.45);
       expect(first / width).toBeLessThan(1.55);
     }
+    // The compact 🎒 area (T-60c) is for the evening only: at 12:00 the week has none,
+    // also when today's later events still have something to pack (from the 8th event,
+    // 14:00 on; those tiles carry their chips).
+    const packed = morningBringIcons(todayEvents(count));
+    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+    expect(packed > 0).toBe(count >= 8);
     // Bring chips: at least 28px in today's column, 24px only in the narrow slim tiles.
     const chips = await weekChipSizes(page);
     expect(chips.today.length).toBeGreaterThan(0);

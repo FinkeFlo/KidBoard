@@ -8,6 +8,7 @@ import {
   mealFixture,
   MIA,
 } from "../components/fixtures.test-utils";
+import type { BringReminder } from "../day/buildBringReminder";
 import { COLUMN_GAP_REM } from "../day/columnCapacity";
 import type { FormatContext } from "../i18n/format";
 import { buildWeekModel } from "./buildWeekModel";
@@ -640,5 +641,98 @@ describe("WeekBoard", () => {
     const [tile] = tilesOf(columns[0] as HTMLElement);
     expect(tile).toHaveAttribute("data-tint", "split");
     expect(tile?.getAttribute("aria-label")).toContain("For Ben and Mia");
+  });
+});
+
+describe("WeekBoard: today's 🎒 area (T-60c)", () => {
+  const EVENING: BringReminder = {
+    when: "tomorrow",
+    date: "2026-11-23",
+    groups: [
+      { child: MIA, icons: ["🩱", "🧴"] },
+      { child: BEN, icons: ["👟"] },
+    ],
+  };
+
+  function renderWithBring(
+    bring: BringReminder | undefined,
+    events = [] as ReturnType<typeof eventFixture>[],
+  ): HTMLElement[] {
+    const days = buildWeekModel(
+      { events, meals: [] },
+      CONFIG,
+      "2026-11-22",
+      Date.parse("2026-11-22T19:00:00+01:00"),
+    );
+    render(
+      <WeekBoard
+        days={days}
+        childList={[MIA, BEN]}
+        format={format}
+        bring={bring}
+      />,
+    );
+    return screen.getAllByTestId("day-column");
+  }
+
+  it("shows in today's column only, below the tile list, as a labelled region (not live)", () => {
+    const columns = renderWithBring(EVENING, hourly("2026-11-22", 2));
+    expect(screen.getAllByTestId("bring-area")).toHaveLength(1);
+    const today = columns[0] as HTMLElement;
+    const area = within(today).getByRole("region", {
+      name: "Pack for tomorrow: Mia 🩱 🧴 and Ben 👟",
+    });
+    expect(area).toHaveAttribute("data-variant", "week");
+    expect(area).toHaveAttribute("data-when", "tomorrow");
+    expect(area).not.toHaveAttribute("aria-live");
+    // Outside the measured list, a sibling after it in the column's body.
+    const list = within(today).getByTestId("column-events");
+    expect(list.contains(area)).toBe(false);
+    expect(list.nextElementSibling).toBe(area);
+    expect(area.parentElement).toHaveAttribute("data-testid", "column-body");
+    expect(area).toHaveClass("shrink-0");
+    for (const column of columns.slice(1)) {
+      expect(within(column).queryByTestId("bring-area")).toBeNull();
+    }
+    // Unmeasured: one row per child.
+    expect(area).toHaveAttribute("data-rows", "2");
+  });
+
+  it("is absent without a reminder and when there is nothing to pack", () => {
+    renderWithBring(undefined);
+    expect(screen.queryByTestId("bring-area")).toBeNull();
+    cleanup();
+    renderWithBring({ ...EVENING, groups: [] });
+    expect(screen.queryByTestId("bring-area")).toBeNull();
+  });
+
+  it("is evening only: no area for the morning reminder (today's tiles carry their chips)", () => {
+    renderWithBring({ ...EVENING, when: "today", date: "2026-11-22" });
+    expect(screen.queryByTestId("bring-area")).toBeNull();
+    expect(screen.queryByRole("region", { name: /^Today bring/u })).toBeNull();
+  });
+
+  it("the tiles come first: a full column keeps one row, a free one a row per child", () => {
+    // Plenty of height: a row per child.
+    stubListHeight(40, 12);
+    renderWithBring(EVENING, hourly("2026-11-23", 0));
+    expect(screen.getByTestId("bring-area")).toHaveAttribute("data-rows", "2");
+    cleanup();
+    // A busy evening in a short column: the second row would cost a tile its step.
+    stubListHeight(20, 12);
+    const events = hourly("2026-11-22", 14).map((event, i) => ({
+      ...event,
+      start: `2026-11-22T${String(19 + Math.floor(i / 6)).padStart(2, "0")}:${String((i % 6) * 10).padStart(2, "0")}:00+01:00`,
+      end: "2026-11-22T23:30:00+01:00",
+    }));
+    const columns = renderWithBring(EVENING, events);
+    expect(screen.getByTestId("bring-area")).toHaveAttribute("data-rows", "1");
+    // The one row holds both children side by side.
+    expect(
+      within(screen.getByTestId("bring-area")).getAllByTestId("bring-group"),
+    ).toHaveLength(2);
+    expect(
+      within(columns[0] as HTMLElement).getByTestId("column-more"),
+    ).toBeInTheDocument();
   });
 });

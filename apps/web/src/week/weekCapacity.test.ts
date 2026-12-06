@@ -6,6 +6,7 @@ import {
   type EventStatus,
   TILE_HEIGHT_REM,
 } from "../components/EventTile";
+import { bringAreaRem } from "../day/BringArea";
 import { COLUMN_GAP_REM, SUMMARY_ROW_REM } from "../day/columnCapacity";
 import {
   STRIP_EXTRA_ROW_REM,
@@ -15,8 +16,12 @@ import {
 } from "../day/ColumnSummaries";
 import {
   fitWeekColumn,
+  WEEK_LIST_PAD_REM,
   WEEK_SIZES,
   WEEK_WIDE_SIZES,
+  weekBringRows,
+  type WeekFit,
+  weekListRem,
   weekRowsRem,
 } from "./weekCapacity";
 
@@ -495,5 +500,173 @@ describe("fitWeekColumn: the done strip grows into free height (T-60b)", () => {
       }
     // The sweep is not vacuous: strips did grow at some heights.
     expect(grown).toBeGreaterThan(50);
+  });
+});
+
+describe("weekBringRows: today's 🎒 area takes only what the tiles leave over (T-60c)", () => {
+  const same = (a: WeekFit<Item>, b: WeekFit<Item>): boolean =>
+    a.size === b.size &&
+    a.visible.length === b.visible.length &&
+    a.past.length === b.past.length &&
+    a.hidden.length === b.hidden.length;
+
+  it("the list is the body less the gap, the area and the list's padding", () => {
+    expect(weekListRem(30, 1, "tomorrow")).toBeCloseTo(
+      30 -
+        COLUMN_GAP_REM -
+        bringAreaRem(1, "tomorrow", "week") -
+        WEEK_LIST_PAD_REM,
+    );
+    expect(
+      weekListRem(30, 1, "tomorrow") - weekListRem(30, 2, "tomorrow"),
+    ).toBe(
+      bringAreaRem(2, "tomorrow", "week") - bringAreaRem(1, "tomorrow", "week"),
+    );
+  });
+
+  it("no area without groups; one row per group until measured", () => {
+    expect(weekBringRows(0, "tomorrow", 30, list(2))).toBe(0);
+    expect(weekBringRows(3, "tomorrow", null, list(2))).toBe(3);
+  });
+
+  it("an empty evening gives every group a row; a column too short keeps one", () => {
+    // Two upcoming tiles and room to spare: three rows.
+    expect(weekBringRows(3, "tomorrow", 30, list(2))).toBe(3);
+    // Not even one tile beside a one-row area: still one row, never none.
+    expect(weekBringRows(3, "tomorrow", 2, list(4))).toBe(1);
+  });
+
+  it("grows a row only when the fit keeps the same size and tiles (not a slim tile less)", () => {
+    // Three wide tiles fit exactly with a one-row area (body = tiles + one-row area); a
+    // second row would push them down a step, so the area keeps one row.
+    const tiles = rows(3, WIDE);
+    const body =
+      tiles +
+      COLUMN_GAP_REM +
+      bringAreaRem(1, "today", "week") +
+      WEEK_LIST_PAD_REM;
+    expect(
+      fitWeekColumn(list(3), weekListRem(body, 1, "today"), [], WEEK_WIDE_SIZES)
+        .size,
+    ).toBe("week-wide");
+    expect(weekBringRows(2, "today", body, list(3))).toBe(1);
+    // With the height of one more row on top, the second row fits beside the same tiles.
+    const extra =
+      bringAreaRem(2, "today", "week") - bringAreaRem(1, "today", "week");
+    expect(weekBringRows(2, "today", body + extra, list(3))).toBe(2);
+    expect(weekBringRows(2, "today", body + extra - 0.01, list(3))).toBe(1);
+  });
+
+  it("in an evening column with free height, the area's rows come before the done strip's extra rows", () => {
+    // One upcoming tile and nine finished events in a narrow strip area: the strip would
+    // like three rows.
+    const items = today(1, 9);
+    const stripArea = 4;
+    expect(stripRowsNeeded(9, stripArea, "week")).toBe(3);
+    const fit = (areaRows: number, body: number): WeekFit<Item> =>
+      fitWeekColumn(
+        items,
+        weekListRem(body, areaRows, "tomorrow"),
+        [],
+        WEEK_WIDE_SIZES,
+        stripArea,
+      );
+    // A body where a one-row area leaves the strip all three rows.
+    const body =
+      WIDE +
+      COLUMN_GAP_REM +
+      stripHeightRem(3) +
+      COLUMN_GAP_REM +
+      bringAreaRem(1, "tomorrow", "week") +
+      WEEK_LIST_PAD_REM;
+    expect(fit(1, body).stripRows).toBe(3);
+    // Three groups: the area takes the second row although the strip then shrinks …
+    const granted = weekBringRows(
+      3,
+      "tomorrow",
+      body,
+      items,
+      [],
+      WEEK_WIDE_SIZES,
+      stripArea,
+    );
+    expect(granted).toBe(2);
+    // … the strip rows fall as the area grows, the tiles and the folded events stay.
+    const one = fit(1, body);
+    const two = fit(2, body);
+    expect(two.stripRows).toBeLessThan(one.stripRows);
+    expect(two.stripRows).toBe(1);
+    expect(two.size).toBe(one.size);
+    expect(ids(two.visible)).toEqual(ids(one.visible));
+    expect(two.past).toHaveLength(9);
+    expect(two.hidden).toEqual(one.hidden);
+    // A third row would cost the tile its step: not granted.
+    expect(fit(3, body).size).not.toBe(one.size);
+    // With one group the strip keeps its three rows.
+    expect(
+      weekBringRows(1, "tomorrow", body, items, [], WEEK_WIDE_SIZES, stripArea),
+    ).toBe(1);
+  });
+
+  it("for every height and mix: at least one row, the same fit as with one row, and no row more possible", () => {
+    for (const sizes of LADDERS) {
+      for (const total of [0, 1, 3, 5, 8, 12]) {
+        for (const past of [0, 2, 4]) {
+          const items = today(total, past);
+          const bring = items.filter((item) => item.id % 3 === 0);
+          for (const groups of [1, 2, 4]) {
+            for (let tenths = 0; tenths <= 400; tenths += 5) {
+              const body = tenths / 10;
+              const label = `${String(total)}/${String(past)} ${String(groups)} groups ${String(body)}rem`;
+              const count = weekBringRows(
+                groups,
+                "tomorrow",
+                body,
+                items,
+                bring,
+                sizes,
+                12,
+              );
+              expect(count, label).toBeGreaterThanOrEqual(1);
+              expect(count, label).toBeLessThanOrEqual(groups);
+              const fit = (rowsUsed: number): WeekFit<Item> =>
+                fitWeekColumn(
+                  items,
+                  weekListRem(body, rowsUsed, "tomorrow"),
+                  bring,
+                  sizes,
+                  12,
+                );
+              const shown = fit(count);
+              expect(same(shown, fit(1)), label).toBe(true);
+              // Beyond one row the list's content (with a one-row strip) still fits.
+              if (count > 1) {
+                const summaries =
+                  (shown.past.length > 0 ? 1 : 0) +
+                  (shown.hidden.length > 0 ? 1 : 0);
+                expect(
+                  weekRowsRem(shown.visible, shown.size, summaries, bring),
+                  label,
+                ).toBeLessThanOrEqual(
+                  weekListRem(body, count, "tomorrow") + 1e-6,
+                );
+              }
+              if (count < groups) {
+                const more = fit(count + 1);
+                const summaries =
+                  (more.past.length > 0 ? 1 : 0) +
+                  (more.hidden.length > 0 ? 1 : 0);
+                expect(
+                  !same(more, fit(1)) ||
+                    weekRowsRem(more.visible, more.size, summaries, bring) >
+                      weekListRem(body, count + 1, "tomorrow") + 1e-6,
+                  label,
+                ).toBe(true);
+              }
+            }
+          }
+        }
+      }
+    }
   });
 });

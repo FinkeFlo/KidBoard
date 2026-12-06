@@ -439,3 +439,120 @@ export async function weekChipSizes(
     return { today, narrow };
   });
 }
+
+/**
+ * Today's compact 🎒 area in the week view (T-60c), measured in the browser: it lies in
+ * today's column below the event list (never over a tile) and above the meals; its head
+ * (🎒, the day cue, the weekday pill, the label) and every row lie inside it, the label is
+ * not cut, the cue is the drawn pictogram (never 🌙, no emoji); every chip is whole and
+ * inside its row; each group's "+N" counts exactly the icons it does not draw, and drawn
+ * plus counted covers every icon (`expectedIcons`). No other column has an area. Returns
+ * the problems found, an empty list when all is well.
+ */
+export async function weekAreaProblems(
+  page: Page,
+  expectedIcons: number,
+): Promise<string[]> {
+  await page.evaluate(() => document.fonts.ready);
+  return page.getByTestId("week-board").evaluate(
+    (board, { expected, subpixel }) => {
+      const problems: string[] = [];
+      const inside = (rect: DOMRect, outer: DOMRect): boolean =>
+        rect.left >= outer.left - subpixel &&
+        rect.right <= outer.right + subpixel &&
+        rect.top >= outer.top - subpixel &&
+        rect.bottom <= outer.bottom + subpixel;
+      const areas = board.querySelectorAll<HTMLElement>(
+        "[data-testid=bring-area]",
+      );
+      if (areas.length !== 1) problems.push(`${String(areas.length)} areas`);
+      const area = areas[0];
+      if (area === undefined) return problems;
+      const column = area.closest<HTMLElement>("[data-testid=day-column]");
+      if (column?.dataset["today"] !== "true") problems.push("not today");
+      if (area.dataset["variant"] !== "week") problems.push("not the week one");
+      const head = area.querySelector<HTMLElement>("[data-testid=bring-head]");
+      const cue = area.querySelector("[data-testid=bring-day-cue]");
+      if (column === null || head === null || cue === null) {
+        return [...problems, "missing part"];
+      }
+      const list = column.querySelector("[data-testid=column-events]");
+      const meals = column.querySelector("[data-testid=meal-rows]");
+      if (list === null) return [...problems, "no list"];
+      const box = area.getBoundingClientRect();
+      if (!inside(box, column.getBoundingClientRect())) problems.push("out");
+      if (box.top < list.getBoundingClientRect().bottom - subpixel) {
+        problems.push("area over the list");
+      }
+      for (const tile of list.querySelectorAll("article, li")) {
+        if (tile.getBoundingClientRect().bottom > box.top + subpixel) {
+          problems.push(`over a tile ${tile.textContent.slice(0, 16)}`);
+        }
+      }
+      if (
+        meals !== null &&
+        box.bottom > meals.getBoundingClientRect().top + subpixel
+      ) {
+        problems.push("area over the meals");
+      }
+      const headBox = head.getBoundingClientRect();
+      if (!inside(headBox, box)) problems.push("head out of the area");
+      for (const part of head.children) {
+        if (!inside(part.getBoundingClientRect(), headBox)) {
+          problems.push(`head part out: ${part.textContent}`);
+        }
+      }
+      const label = head.querySelector<HTMLElement>("[data-testid=bring-cue]");
+      if (label === null || label.scrollWidth > label.clientWidth + 1) {
+        problems.push(`label cut: ${label?.textContent ?? ""}`);
+      }
+      if (cue.tagName.toLowerCase() !== "svg") problems.push("cue not drawn");
+      if (/🌙/u.test(area.textContent)) problems.push("moon");
+      let counted = 0;
+      for (const row of area.querySelectorAll("[data-testid=bring-area-row]")) {
+        const rowBox = row.getBoundingClientRect();
+        if (!inside(rowBox, box)) problems.push("row out of the area");
+        for (const chip of row.querySelectorAll(
+          "[data-testid=bring-area-chip]",
+        )) {
+          if (!inside(chip.getBoundingClientRect(), rowBox)) {
+            problems.push(`cut chip ${chip.textContent}`);
+          }
+        }
+        for (const group of row.querySelectorAll<HTMLElement>(
+          "[data-testid=bring-group]",
+        )) {
+          if (!inside(group.getBoundingClientRect(), rowBox)) {
+            problems.push(`cut group ${group.dataset["child"] ?? ""}`);
+          }
+          const count = Number(group.dataset["count"]);
+          const drawn = Number(group.dataset["drawn"]);
+          const chips = group.querySelectorAll("[data-testid=bring-area-chip]");
+          if (chips.length !== drawn) problems.push("drawn count");
+          const more = group.querySelector("[data-testid=bring-group-more]");
+          const left = count - drawn;
+          if (
+            (more?.textContent ?? "") !== (left > 0 ? `+${String(left)}` : "")
+          ) {
+            problems.push(`+N ${more?.textContent ?? ""} for ${String(left)}`);
+          }
+          counted += count;
+        }
+        const trailing = row.querySelector("[data-testid=bring-area-more]");
+        if (trailing !== null) {
+          if (!inside(trailing.getBoundingClientRect(), rowBox)) {
+            problems.push("cut trailing +N");
+          }
+          counted += Number(trailing.textContent.slice(1));
+        }
+      }
+      if (counted !== expected) {
+        problems.push(`${String(counted)} icons for ${String(expected)}`);
+      }
+      if (area.scrollHeight > area.clientHeight + 1) problems.push("area h");
+      if (area.scrollWidth > area.clientWidth + 1) problems.push("area w");
+      return problems;
+    },
+    { expected: expectedIcons, subpixel: SUBPIXEL },
+  );
+}

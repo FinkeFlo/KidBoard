@@ -62,6 +62,25 @@ describe("🎒 has one meaning (merge rule 1)", () => {
     expect(FALLBACK_ICON_TABLE.map((entry) => entry.icon)).not.toContain(BAG);
   });
 
+  it("the day cue (T-60c) is drawn once, by the bring area only, and is never a moon or a sun", () => {
+    // The pictogram component and its test hook live only in BringArea.tsx …
+    const users = Object.entries(sources)
+      .filter(([, text]) => /\bDayCue\b|bring-day-cue/u.test(code(text)))
+      .map(([name]) => name);
+    expect(users).toEqual(["./day/BringArea.tsx"]);
+    // … and it is artwork, not a symbol borrowed from elsewhere: its source has no emoji
+    // (🌙 counts sleeps; 🌅 🌞 🌆 are the time of day, ☀️ the "Today" button).
+    const area = code(sources["./day/BringArea.tsx"] ?? "");
+    const start = area.indexOf("function DayCue");
+    expect(start).toBeGreaterThan(-1);
+    const cue = area.slice(start, area.indexOf("\n}\n", start));
+    expect(cue).toContain("<svg");
+    expect(cue).not.toMatch(/\p{Extended_Pictographic}/u);
+    for (const taken of ["🌙", "🌅", "🌞", "🌆", "☀"]) {
+      expect(cue).not.toContain(taken);
+    }
+  });
+
   it("the comment filter keeps code (negative case)", () => {
     expect(code(`const a = "${BAG}"; // ${BAG}`)).toContain(BAG);
     expect(code(`/* ${BAG} */\n// ${BAG}\nconst b = 1;`)).not.toContain(BAG);

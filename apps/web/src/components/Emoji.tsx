@@ -20,6 +20,15 @@ export const EMOJI_NIGHT_DIM = "night:brightness-75 night:saturate-80";
 /** Base classes of every emoji: emoji font, no extra line box, dimmed at night. */
 export const EMOJI_CLASS = `font-emoji leading-none ${EMOJI_NIGHT_DIM}`;
 
+/**
+ * A one-em square box for an emoji, the glyph centred in it (and allowed to overhang it).
+ * Emoji fonts differ in advance width (Apple Color Emoji 1em, Noto Color Emoji about
+ * 1.25em), so a box sized by the glyph would lay out differently per system; this one
+ * keeps every layout the same.
+ */
+export const EMOJI_EM_BOX =
+  "flex size-[1em] shrink-0 items-center justify-center whitespace-nowrap";
+
 export function Emoji({
   emoji,
   label,

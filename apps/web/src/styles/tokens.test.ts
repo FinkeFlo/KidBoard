@@ -171,6 +171,10 @@ const PAIRS: readonly (readonly [string, string, number])[] = [
   // `surface-raised` column; its "+N" is `text-muted` on that row (above), on a child tint
   // and on the neutral group's `surface-raised` pill (both above).
   ["--color-border", "--color-surface-raised", 1.2] as const,
+  // The 🎒 area's day cue (T-60c) on the area's `surface-sunken`: today's card in the today
+  // ring, the arrow and the dashed next card in muted ink, the target card in text ink
+  // (the last two pairs are above), WCAG 1.4.11.
+  ["--color-today-ring", "--color-surface-sunken", UI_AA] as const,
   // Parent editor (T-45; pairs not listed above): the chip outline on its sunken fill,
   // field errors in danger text on raised cards, muted text in a calm notice, and the
   // edge of text, date and time fields on every surface (WCAG 1.4.11).

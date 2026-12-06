@@ -719,17 +719,34 @@ deduplicated per group (ignoring VS16, first spelling wins) in start order (all-
 first). **Data and clock:** the Board builds it from the same 31-day agenda as the
 overview (it always holds today and tomorrow) and the minute clock (`useNow`), so it
 switches without a reload, also offline: at midnight `useToday` seeds the new day from the
-persisted agenda. **Placement:** only in today's overview column (`DayColumn` ignores it on
-other days; the week view never gets it), between the event list and `MealPlates`.
+persisted agenda. **Placement:** only in today's column: in the overview (`DayColumn`
+ignores it on other days) between the event list and `MealPlates`, and since T-60c a
+compact one in today's week column in the evening only (see "Today's 🎒 area (T-60c)"
+in the week section).
 `BringArea` is a labelled region (`section`, "Pack for tomorrow: …" / "Für morgen
 einpacken: …", morning "Today bring: …" / "Heute mitbringen: …", the name lists every
 child and icon via the locale's list format; not a live region, nothing interactive): 🎒,
 then per group a pill (the child's tint, edge ring and avatar badge; the neutral group a
 raised pill) with the icons as `CHIP_DISC` chips through `<Emoji>` (dimmed at night).
-A head at the start says the day (decorative; the region's name says it in words): 🎒,
-below it in the evening "→" with tomorrow's short weekday (`formatWeekdayShort` of
-`reminder.date` in the config zone: "Mo" / "Mon") and "Morgen" / "Tomorrow", in the
-morning "Heute" / "Today" (never 🌙, rule 1). Beside it **one row per group**, so every
+A head at the start says the day (decorative; the region's name says it in words): 🎒 (in
+a font-independent one-em box, `EMOJI_EM_BOX`) with the **day cue** beside it, below
+them in the evening tomorrow's short weekday (`formatWeekdayShort` of `reminder.date` in
+the config zone: "Mo" / "Mon") and "Morgen" / "Tomorrow", in the morning "Heute" /
+"Today". **Day cue (T-60c)** for children who cannot read yet: `DayCue`, a small inline
+SVG drawn for KidBoard (original artwork, no emoji; as tall as the 🎒 beside it: 1.5rem ×
+2.7rem in the overview, 1.25rem × 2.25rem in the week) of two day cards side by side, like
+the board's columns with today first. The first card always wears the today ring
+(`--color-today-ring`, as today's column); the solid card (`--color-text`) is the day the
+bag is for. Evening: a ringed empty card, an arrow (muted ink), then the solid card
+("the next one"); morning: the ringed card is the solid one, the next card a heavy dashed
+muted outline (2.25 units), no arrow ("this one, now"). Weighed and rejected: a sunrise (🌅 or a drawn
+one) reads as "morning", which 🌅 already means on every tile and meal row; 🌙 or a bed
+would be a second symbol for sleeps (the countdown's moons); ☀️ is the "Today" button.
+The cue is UI ink, not an emoji (never dimmed), on the area's `surface-sunken` (>= 3:1 in
+both themes, `tokens.test.ts`), mirrored for right-to-left scripts, and drawn only by
+`BringArea` (`bringBag.test.ts`); the weekday pill and the words stay as redundant text.
+It replaced the head's former "→" (the clothing pill keeps its own `TowardsArrow`); the
+head heights did not change (🎒 and the cue share the `h-7` line). Beside it **one row per group**, so every
 child's icons show side by side, not behind a "+N". The height is fixed by the row count
 and the variant (`bringAreaRem`: padding plus the taller of the rows of `h-9` and the
 head's stack; two rows are as tall as the evening head). **Budget:** list and area share the column's body
@@ -746,8 +763,8 @@ than eight icons for one child at 1280. The area is a `shrink-0` sibling outside
 `flex-1 min-h-0` list, so the list's measured height is shorter by it and `fitColumn`
 folds, shrinks and sums up around it by the usual space rules: no "+N" while space is
 free, nothing lost, nothing scrolls, never taller than the column. 🎒 means only this area (rule 1): defined once
-(`BRING_BAG`), drawn only by `BringArea`, in no locale, built-in table or fallback keyword
-(`bringBag.test.ts`, shared fallback-table tests).
+(`BRING_BAG`), drawn only by `BringArea` (both variants), in no locale, built-in table or
+fallback keyword (`bringBag.test.ts`, shared fallback-table tests).
 
 **Today's markers.** `NowLine` is a named separator between started and upcoming events and
 moves only from tile to tile, never per minute: a clock disc, a thick bar and a "now" pill,
@@ -943,8 +960,34 @@ badge next to the icon (shared or nobody's events keep the day's surface).
 `MealRows` is a three-row list (breakfast, lunch, dinner, each led by its time-of-day
 symbol; an empty row for a missing meal; `unspecified` meals in an extra row only when
 present).
+**Today's 🎒 area (T-60c).** In the evening tomorrow's bring list was only on tomorrow's
+tiles; today's week column now carries the compact `BringArea` (`variant="week"`) from the
+same `buildBringReminder` value the overview uses (the Board passes `models.bring` to
+`WeekBoard` as `bring`; only today's column gets it, so the windows, the midnight switch
+and an event's icons leaving at its start are the overview's). It shows **in the evening
+only** (`when: "tomorrow"`), when tomorrow has something to pack; from midnight the week
+has none (today's tiles carry their own chips, and a morning area would cost a normal day
+its two-line step, T-60a), while the overview keeps both variants. The head is
+one line above the rows (`h-6`: 🎒 in a one-em box, the day cue, the smaller weekday pill,
+the word; "Mon" and "Tomorrow" fit the 3fr column at 1280x800); the rows are the
+overview's (`GroupRows`, `bringGroupsThatFit`: whole chips, a plain-text "+N", the last row
+holding the remaining groups side by side), full width. Height `bringAreaRem(rows, when,
+"week")` = `p-1` padding + head + per row `gap-1` + `h-9`. Placement: a `shrink-0` sibling
+after the measured `<ul>` inside the column's `column-body` (list and area, measured with
+`useContentHeight`, its height independent of the area's rows), so `useContentHeight` on the
+list and `fitWeekColumn` count it like `MealRows`. **The tiles come first**
+(`weekBringRows`, like the "done" strip's rows in T-60b): the column is fitted with a
+one-row area, and the area grows a row per group only while the fit keeps the same tile
+size, tiles, folded and summed-up events and the list's content still fits; the strip's
+extra rows get what is left after it. So under pressure the area is one row before a tile
+shrinks or folds; it never lies over a tile, nothing is lost (the region's name lists every
+child and icon), nothing scrolls. A one-row area is 4.5rem. A sweep test checks the same
+fit as with one row at every height, another that the area's rows come before the strip's
+extra rows (`stripRows` falls as the area grows, the tiles stay); the e2e (`weekAreaProblems`) checks
+placement, a whole head, whole chips and drawn + counted = every icon at both sizes.
 **One meaning per symbol:** 🌙 only counts sleeps (countdown), ☀️ is the "Today" button,
-🎒 only leads the bring area (overview only, never in the week);
+🎒 only leads the bring area (today's column: overview, and the week in the evening), its day cue is the drawn
+two-card pictogram;
 tiles and meal plates use 🌅 / 🌞 / 🌆 for the time of day, all-day events a span icon
 with the visible "All day" label.
 Weekend = Saturday/Sunday of the date key (zone-independent calendar math).

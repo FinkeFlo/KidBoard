@@ -1,6 +1,12 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 
-import { columnAccount, expectNoOverflow } from "./layout";
+import { demoWeather } from "../demo/demoData";
+import {
+  columnAccount,
+  expectNoOverflow,
+  weekAreaProblems,
+  weekTileProblems,
+} from "./layout";
 import {
   agenda,
   at,
@@ -17,9 +23,10 @@ import {
  * The evening-before 🎒 area (T-36) on a fixed clock (device zone America/Los_Angeles,
  * config zone Europe/Berlin): absent before eveningStart (17:00), "Pack for tomorrow"
  * from it, "Today bring" after midnight without a reload, an event's icons gone once it
- * started; only in today's overview column, never in the week view; a head that says
- * the day (evening: "→ Mon Tomorrow"), then one row of whole chips per child that fits
- * the column without scrolling, light and night.
+ * started; only in today's column (the overview's, and in the evening a compact one in
+ * the week view, T-60c); a head that says the day (the drawn day cue for non-readers, then in the
+ * evening "Mon Tomorrow"), then one row of whole chips per child that fits the column
+ * without scrolling, light and night.
  */
 
 const SHOT_DIR = process.env["E2E_SCREENSHOT_DIR"];
@@ -114,6 +121,18 @@ async function expectAreaLayout(page: Page): Promise<void> {
       problems.push("area over the meals");
     const rowBox = row.getBoundingClientRect();
     if (!inside(rowBox, box)) problems.push("rows out of the area");
+    // The head (🎒 with the day cue, the weekday pill, the label) lies inside the area.
+    const head = area.querySelector("[data-testid=bring-head]");
+    if (head === null) return ["no head"];
+    const headBox = head.getBoundingClientRect();
+    if (!inside(headBox, box)) problems.push("head out of the area");
+    for (const part of head.querySelectorAll(
+      "[data-testid=bring-day-cue], [data-testid=bring-day], [data-testid=bring-cue], .font-emoji",
+    )) {
+      if (!inside(part.getBoundingClientRect(), headBox)) {
+        problems.push(`head part out ${part.textContent}`);
+      }
+    }
     for (const line of row.querySelectorAll("[data-testid=bring-area-row]")) {
       const lineBox = line.getBoundingClientRect();
       if (!inside(lineBox, box)) problems.push("row out of the area");
@@ -171,8 +190,14 @@ for (const night of [false, true]) {
     await expect(area).toHaveAttribute("data-when", "tomorrow");
     await expect(page.getByTestId("bring-area")).toHaveCount(1);
     await expect(area.locator(".font-emoji").first()).toHaveText("🎒");
-    // The day it is for: an arrow, tomorrow's short weekday (Monday) and "Tomorrow".
-    await expect(area.getByTestId("bring-arrow")).toBeVisible();
+    // The day it is for: the drawn day cue (today's ringed card, an arrow, tomorrow's solid
+    // card; no moon), tomorrow's short weekday (Monday) and "Tomorrow".
+    const cue = area.getByTestId("bring-day-cue");
+    await expect(cue).toBeVisible();
+    await expect(cue).toHaveAttribute("data-when", "tomorrow");
+    await expect(cue.locator("[data-part=arrow]")).toHaveCount(1);
+    await expect(cue.locator("[data-part=target]")).toHaveCount(1);
+    await expect(area).not.toContainText("🌙");
     await expect(area.getByTestId("bring-day")).toHaveText("Mon");
     await expect(area.getByTestId("bring-cue")).toHaveText("Tomorrow");
     await expect(area.getByTestId("bring-group")).toHaveCount(2);
@@ -201,10 +226,14 @@ for (const night of [false, true]) {
     await expectNoOverflow(page);
     await shot(page, `bring-evening-${mode}`, project);
 
-    // The week view has no area.
+    // The week view has the compact one, in today's column only (T-60c).
     await page.getByRole("button", { name: "Week" }).click();
     await expect(page.getByTestId("week-board")).toBeVisible();
-    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+    await expect(page.getByTestId("bring-area")).toHaveCount(1);
+    await expect(
+      todayColumn(page).getByRole("region", { name: EVENING_NAME }),
+    ).toHaveAttribute("data-variant", "week");
+    expect(await weekAreaProblems(page, 7)).toEqual([]);
     await page.getByRole("button", { name: "Today" }).click();
     await expect(area).toBeVisible();
 
@@ -217,9 +246,16 @@ for (const night of [false, true]) {
     });
     await expect(morning).toBeVisible();
     await expect(todayColumn(page)).toHaveAttribute("data-date", dateOf(1));
-    // The morning head: "Today", no arrow, no weekday.
+    // The morning head: the cue's first (today's) card is the solid one, no arrow, no
+    // weekday; "Today".
     await expect(morning.getByTestId("bring-cue")).toHaveText("Today");
-    await expect(morning.getByTestId("bring-arrow")).toHaveCount(0);
+    await expect(morning.getByTestId("bring-day-cue")).toHaveAttribute(
+      "data-when",
+      "today",
+    );
+    await expect(
+      morning.getByTestId("bring-day-cue").locator("[data-part=arrow]"),
+    ).toHaveCount(0);
     await expect(morning.getByTestId("bring-day")).toHaveCount(0);
 
     await setNow(page, at("07:00", 1));
@@ -522,6 +558,148 @@ for (let count = 1; count <= 12; count += 1) {
       .all()) {
       await expect(plate).toBeInViewport({ ratio: 1 });
     }
+    await expectNoOverflow(page);
+  });
+}
+
+/*
+ * The compact 🎒 area in the week view (T-60c): in today's column only, in the evening
+ * (tomorrow's lists, from the same reminder as the overview), the head with the drawn day
+ * cue, tomorrow's weekday and the word, one row per child, below the tiles and never over
+ * them; after midnight (no reload) the week has none, while the overview packs for today.
+ */
+for (const night of [false, true]) {
+  const mode = night ? "night" : "light";
+  test(`week: today's column packs for tomorrow in the evening only (${mode})`, async ({
+    page,
+  }, testInfo) => {
+    const project = testInfo.project.name;
+    const api = await mockBoard(page, {
+      agenda: agenda(EVENTS, MEALS),
+      now: at("16:59"),
+    });
+    await page.goto(`/?night=${night ? "1" : "0"}`);
+    await expect(page.getByTestId("board-ready")).toBeVisible();
+    await page.getByRole("button", { name: "Week" }).click();
+    await expect(page.getByTestId("week-board")).toBeVisible();
+    // Nothing to pack yet (today's only bring-free events), no area.
+    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+
+    await setNow(page, at("17:00"));
+    const area = todayColumn(page).getByRole("region", { name: EVENING_NAME });
+    await expect(area).toBeVisible();
+    await expect(area).toHaveAttribute("data-variant", "week");
+    await expect(area).toHaveAttribute("data-when", "tomorrow");
+    // Only in today's column.
+    await expect(page.getByTestId("bring-area")).toHaveCount(1);
+    const head = area.getByTestId("bring-head");
+    await expect(head.locator(".font-emoji")).toHaveText("🎒");
+    await expect(head.getByTestId("bring-day-cue")).toHaveAttribute(
+      "data-when",
+      "tomorrow",
+    );
+    await expect(head.getByTestId("bring-day")).toHaveText("Mon");
+    await expect(head.getByTestId("bring-cue")).toHaveText("Tomorrow");
+    // Per child in config order (Mia first); the tiles come first, so the area may keep
+    // one row for both (then side by side), every icon drawn or counted.
+    await expect(area.getByTestId("bring-group").first()).toHaveAttribute(
+      "data-child",
+      "mia",
+    );
+    expect(await weekAreaProblems(page, 7)).toEqual([]);
+    await expect(area).not.toHaveAttribute("aria-live");
+    await expect(area.locator("[aria-live], button, a")).toHaveCount(0);
+
+    await setNow(page, at("19:40"));
+    await expect(page.locator("html")).toHaveAttribute(
+      "data-theme",
+      night ? "night" : "light",
+    );
+    expect(await weekAreaProblems(page, 7)).toEqual([]);
+    // Nothing of the day is lost around it.
+    const account = await columnAccount(todayColumn(page));
+    expect(account.shown.length + account.folded + account.hidden).toBe(5);
+    expect(await weekTileProblems(page)).toEqual([]);
+    await expectNoOverflow(page);
+    await shot(page, `bring-week-evening-${mode}`, project);
+
+    // Midnight, without a reload: the overview packs for today now, the week shows no
+    // area (evening only: today's tiles carry their own chips).
+    api.agenda = nextDayAgenda(EVENTS);
+    await setNow(page, at("00:00", 1));
+    await expect(todayColumn(page)).toHaveAttribute("data-date", dateOf(1));
+    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+    await expect(
+      todayColumn(page).locator(
+        "article[data-bring=row] [data-testid=bring-chips]",
+      ),
+    ).toHaveCount(3);
+    await setNow(page, at("07:00", 1));
+    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+    expect(await weekTileProblems(page)).toEqual([]);
+    await expectNoOverflow(page);
+    await page.getByRole("button", { name: "Today" }).click();
+    await expect(
+      todayColumn(page).getByRole("region", {
+        name: "Today bring: Mia 🩱 🧴 🥽 📕 and Ben 📕 👟 🧦",
+      }),
+    ).toHaveAttribute("data-variant", "overview");
+    await page.getByRole("button", { name: "Week" }).click();
+    await expect(page.getByTestId("week-board")).toBeVisible();
+    await setNow(page, at("15:00", 1));
+    await expect(page.getByTestId("bring-area")).toHaveCount(0);
+  });
+}
+
+/*
+ * Week density with the area present: three children and everyone with lists for
+ * tomorrow (four groups), 1 to 12 events in today's column (some with chips of their
+ * own), the weather line (the shortest lists), at the evening clock, English and German
+ * alternating. The tiles come first: nothing scrolls, nothing is cut, the area never lies
+ * over a tile, every event is a tile, in the "done" strip or in "+N", and every icon of
+ * the area is drawn or counted.
+ */
+for (let count = 1; count <= 12; count += 1) {
+  const locale = count % 2 === 0 ? "de" : "en";
+  test(`week: area present with ${String(count)} events today (${locale}) fits without loss`, async ({
+    page,
+  }) => {
+    const today: MockEvent[] = Array.from({ length: count }, (_, i) => ({
+      title: `Termin ${String(i + 1)}`,
+      icon: DENSE_ICONS[i % DENSE_ICONS.length] ?? "📅",
+      time: `${String(7 + i).padStart(2, "0")}:00`,
+      childIds: [["mia"], ["ben", "leo"], ["leo"], []][i % 4] ?? [],
+      ...(i % 3 === 0 ? { bring: ["🧢", "🥪"] } : {}),
+    }));
+    const evening = at("17:30");
+    await mockBoard(page, {
+      config: config({ locale, children: [...CHILDREN, LEO], weather: true }),
+      agenda: agenda([...today, ...DENSE_TOMORROW], MEALS),
+      weather: demoWeather(dateOf(0), evening),
+      now: evening,
+    });
+    await page.goto("/?night=0");
+    await page
+      .getByRole("button", { name: locale === "de" ? "Woche" : "Week" })
+      .click();
+    await expect(page.getByTestId("day-column")).toHaveCount(7);
+    await expect(page.getByTestId("week-weather")).toHaveCount(7);
+    const column = todayColumn(page);
+    const area = column.getByTestId("bring-area");
+    await expect(area).toBeVisible();
+    // The name lists every group and icon, whatever is drawn.
+    const name = (await area.getAttribute("aria-label")) ?? "";
+    for (const part of ["🥾 🧥", "Mia 🎨 👕 🥤 🍎 🧢 🧤 🧣 🧦", "Leo 👟 🧦"]) {
+      expect(name).toContain(part);
+    }
+    // 2 + 8 + 3 + 2 icons, drawn or counted; the area is in today's column only.
+    expect(await weekAreaProblems(page, 15)).toEqual([]);
+    const account = await columnAccount(column);
+    expect(account.shown.length + account.folded + account.hidden).toBe(count);
+    for (const tile of await column.getByRole("article").all()) {
+      await expect(tile).toBeInViewport({ ratio: 1 });
+    }
+    expect(await weekTileProblems(page)).toEqual([]);
     await expectNoOverflow(page);
   });
 }

@@ -50,7 +50,8 @@ const DEFAULT_AUTO_RETURN_SECONDS = 120;
  * The "How many sleeps?" countdown (T-19) sits in the header: full on the week view, a
  * compact badge on the overview; it is built from the same agenda query (31 days), whose
  * `dataUpdatedAt` is the rail's "Stand" time. The evening-before 🎒 area (T-36) comes from
- * the same agenda (it always covers today and tomorrow) and only shows on the overview.
+ * the same agenda (it always covers today and tomorrow) and shows in today's column of
+ * both views (the week's compact one, evening only, since T-60c).
  * With `config.weather` the weather query (T-49) adds chips to both views, today's
  * clothing row and the attribution in the rail; without a usable forecast none of them
  * shows.
@@ -148,6 +149,7 @@ export function Board(): React.JSX.Element {
           format={format}
           countdown={models.countdown}
           weather={models.weather}
+          bring={models.bring}
         />
       )}
     </BoardFrame>

@@ -7,6 +7,7 @@ import type { FormatContext } from "../i18n/format";
 import {
   BRING_AREA_LAYOUT,
   BRING_AREA_METRICS,
+  BRING_WEEK_LAYOUT,
   BringArea,
   bringAreaRem,
   bringAreaRows,
@@ -191,6 +192,29 @@ describe("bringAreaRem / bringAreaRows / bringRowsOf", () => {
     expect(bringAreaRem(0, "today")).toBe(bringAreaRem(1, "today"));
   });
 
+  it("week: padding, the head line above the rows and the rows, the same in the morning", () => {
+    const w = BRING_WEEK_LAYOUT;
+    expect(bringAreaRem(1, "tomorrow", "week")).toBeCloseTo(
+      2 * w.padRem + w.headRem + w.gapRem + w.rowRem,
+    );
+    expect(
+      bringAreaRem(3, "tomorrow", "week") - bringAreaRem(2, "tomorrow", "week"),
+    ).toBeCloseTo(w.gapRem + w.rowRem);
+    expect(bringAreaRem(2, "today", "week")).toBe(
+      bringAreaRem(2, "tomorrow", "week"),
+    );
+    expect(bringAreaRem(0, "today", "week")).toBe(
+      bringAreaRem(1, "today", "week"),
+    );
+    // The rows are the overview's (the same group pills and fit).
+    expect(w.rowRem).toBe(BRING_AREA_LAYOUT.rowRem);
+    // The week rows by budget: one row per group while they fit, at least one.
+    const two = bringAreaRem(2, "tomorrow", "week");
+    expect(bringAreaRows(3, two, "tomorrow", "week")).toBe(2);
+    expect(bringAreaRows(3, two - 0.01, "tomorrow", "week")).toBe(1);
+    expect(bringAreaRows(3, 0, "tomorrow", "week")).toBe(1);
+  });
+
   it("one row per group while the budget allows, at least one, all when unmeasured", () => {
     expect(bringAreaRows(0, 100, "tomorrow")).toBe(0);
     expect(bringAreaRows(3, null, "tomorrow")).toBe(3);
@@ -334,14 +358,19 @@ describe("BringArea", () => {
     }
   });
 
-  it("the head says which day: evening an arrow, tomorrow's short weekday and Tomorrow; morning Today", () => {
+  it("the head says which day: evening the cue to the next card, tomorrow's short weekday and Tomorrow; morning Today", () => {
     const { rerender } = render(
       <BringArea reminder={REMINDER} format={format} />,
     );
     const head = screen.getByTestId("bring-head");
     expect(head).toHaveAttribute("aria-hidden", "true");
     expect(head.querySelector(".font-emoji")?.textContent).toBe("🎒");
-    expect(within(head).getByTestId("bring-arrow")).toBeInTheDocument();
+    // The bag sits in a font-independent one-em box (Noto Color Emoji is wider).
+    expect(head.querySelector(".font-emoji")).toHaveClass("size-[1em]");
+    expect(within(head).getByTestId("bring-day-cue")).toHaveAttribute(
+      "data-when",
+      "tomorrow",
+    );
     // Monday 2026-11-23, in the config zone.
     expect(within(head).getByTestId("bring-day")).toHaveTextContent("Mon");
     expect(within(head).getByTestId("bring-cue")).toHaveTextContent("Tomorrow");
@@ -353,7 +382,10 @@ describe("BringArea", () => {
         format={format}
       />,
     );
-    expect(screen.queryByTestId("bring-arrow")).toBeNull();
+    expect(screen.getByTestId("bring-day-cue")).toHaveAttribute(
+      "data-when",
+      "today",
+    );
     expect(screen.queryByTestId("bring-day")).toBeNull();
     expect(screen.getByTestId("bring-cue")).toHaveTextContent("Today");
     applyLocale("de");
@@ -440,6 +472,101 @@ describe("BringArea", () => {
     render(<BringArea reminder={REMINDER} format={format} maxRows={1} />);
     expect(screen.queryAllByTestId("bring-group")).toEqual([]);
     expect(screen.getByTestId("bring-area-more")).toHaveTextContent("+5");
+  });
+
+  it("the day cue is drawn (no emoji, no text, never a moon): ringed today, an arrow and the solid next card in the evening", () => {
+    const { rerender } = render(
+      <BringArea reminder={REMINDER} format={format} />,
+    );
+    const cue = screen.getByTestId("bring-day-cue");
+    expect(cue.tagName.toLowerCase()).toBe("svg");
+    expect(cue).toHaveAttribute("aria-hidden", "true");
+    // Pure artwork: no text, so no emoji (🌙 counts sleeps, 🌅 🌞 are the time of day).
+    expect(cue.textContent).toBe("");
+    expect(cue.querySelector("text")).toBeNull();
+    const part = (name: string): Element | null =>
+      cue.querySelector(`[data-part=${name}]`);
+    // Evening: today's card wears the today ring and stays empty, the arrow points to the
+    // solid card (the day the bag is for).
+    expect(part("today")).toHaveClass("stroke-today-ring", "fill-none");
+    expect(part("arrow")).toHaveClass("stroke-text-muted");
+    expect(part("target")).toHaveClass("fill-text");
+    expect(part("next")).toBeNull();
+    // Mirrored for right-to-left scripts, tokens only.
+    expect(cue).toHaveClass("rtl:-scale-x-100");
+    expect(cue.outerHTML).not.toMatch(/#[0-9a-f]{3,6}\b/iu);
+    // Morning: today's ringed card is the solid one; the next is a dashed outline, no arrow.
+    rerender(
+      <BringArea
+        reminder={{ ...REMINDER, when: "today", date: "2026-11-22" }}
+        format={format}
+      />,
+    );
+    const morning = screen.getByTestId("bring-day-cue");
+    expect(morning.querySelector("[data-part=today]")).toHaveClass(
+      "stroke-today-ring",
+      "fill-text",
+    );
+    expect(morning.querySelector("[data-part=arrow]")).toBeNull();
+    expect(morning.querySelector("[data-part=target]")).toBeNull();
+    const next = morning.querySelector("[data-part=next]");
+    expect(next).toHaveAttribute("stroke-dasharray");
+    // Visible at kiosk distance: a heavy dashed outline, not a hairline.
+    expect(Number(next?.getAttribute("stroke-width"))).toBeGreaterThanOrEqual(
+      2,
+    );
+    // As tall as the 🎒 beside it: 1.5rem in the overview's head.
+    expect(morning).toHaveClass("h-6", "w-[2.7rem]");
+    expect(screen.getByTestId("bring-area").textContent).not.toMatch(/🌙/u);
+  });
+
+  it("week variant: the head on one line above full-width rows, the same name, height from bringAreaRem", () => {
+    const { rerender } = render(
+      <BringArea reminder={REMINDER} format={format} variant="week" />,
+    );
+    const area = screen.getByRole("region", {
+      name: "Pack for tomorrow: Everyone 🧺, Mia 🩱 🧴 🥽, and Ben 👟",
+    });
+    expect(area).toHaveAttribute("data-variant", "week");
+    expect(area).toHaveClass("flex-col", "shrink-0", "overflow-hidden");
+    expect(area).not.toHaveAttribute("aria-live");
+    expect(area).toHaveAttribute("data-rows", "3");
+    expect(area.style.height).toBe(
+      `${String(bringAreaRem(3, "tomorrow", "week"))}rem`,
+    );
+    const head = within(area).getByTestId("bring-head");
+    expect(head).toHaveClass("h-6");
+    expect(head).toHaveAttribute("aria-hidden", "true");
+    expect(head.querySelector(".font-emoji")?.textContent).toBe("🎒");
+    expect(head.querySelector(".font-emoji")).toHaveClass("size-[1em]");
+    // As tall as the week's 1.25rem 🎒.
+    expect(within(head).getByTestId("bring-day-cue")).toHaveClass("h-5", "w-9");
+    expect(within(head).getByTestId("bring-day")).toHaveTextContent("Mon");
+    expect(within(head).getByTestId("bring-day")).toHaveClass("text-caption");
+    expect(within(head).getByTestId("bring-cue")).toHaveTextContent("Tomorrow");
+    // The head comes first, then the rows, one per group.
+    expect(area.firstElementChild).toBe(head);
+    expect(within(area).getAllByTestId("bring-area-row")).toHaveLength(3);
+    expect(within(area).getAllByTestId("bring-area-chip")).toHaveLength(5);
+    // Morning: no weekday, "Today"; the same height for the same rows.
+    rerender(
+      <BringArea
+        reminder={{ ...REMINDER, when: "today", date: "2026-11-22" }}
+        format={format}
+        variant="week"
+        maxRows={1}
+      />,
+    );
+    const morning = screen.getByTestId("bring-area");
+    expect(morning).toHaveAccessibleName(
+      "Today bring: Everyone 🧺, Mia 🩱 🧴 🥽, and Ben 👟",
+    );
+    expect(within(morning).queryByTestId("bring-day")).toBeNull();
+    expect(within(morning).getByTestId("bring-cue")).toHaveTextContent("Today");
+    expect(morning.style.height).toBe(
+      `${String(bringAreaRem(1, "tomorrow", "week"))}rem`,
+    );
+    expect(within(morning).getAllByTestId("bring-area-row")).toHaveLength(1);
   });
 
   it("renders nothing when there is nothing to pack", () => {

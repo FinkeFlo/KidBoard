@@ -5,7 +5,7 @@ import { CHIP_DISC } from "../components/BringChips";
 import { ChildAvatar } from "../components/ChildAvatar";
 import { CHILD_EDGE, childColorStyle } from "../components/childColor";
 import { resolveChildTint } from "../components/childTint";
-import { Emoji } from "../components/Emoji";
+import { Emoji, EMOJI_EM_BOX } from "../components/Emoji";
 import { type FormatContext, formatWeekdayShort } from "../i18n/format";
 import {
   BRING_BAG,
@@ -29,19 +29,54 @@ export const BRING_AREA_LAYOUT = {
   /** The head beside the rows (`w-18`), and the gap to the rows (`gap-1.5`). */
   headWidthRem: 4.5,
   headGapRem: 0.375,
-  /** The head's stack in the evening: 🎒 (`h-7`), arrow and weekday (`h-6`), label (`h-5`). */
+  /**
+   * The head's stack in the evening: 🎒 with the day cue (`h-7`), the weekday pill
+   * (`h-6`), the label (`h-5`).
+   */
   headTomorrowRem: 1.75 + 1.5 + 1.25,
-  /** … and in the morning: 🎒 and the label. */
+  /** … and in the morning: 🎒 with the day cue, and the label. */
   headTodayRem: 1.75 + 1.25,
 } as const;
 
 /**
- * Height in rem of the 🎒 area with `rows` rows of groups: the padding plus the taller of
- * the rows and the head beside them (which is taller in the evening, `when`).
+ * Sizes of the compact 🎒 area in today's week column (T-60c) in rem: the head is one line
+ * above the rows (the column is too narrow for a head beside them), the rows as in the
+ * overview. The classes below use exactly these values.
  */
-export function bringAreaRem(rows: number, when: BringWhen): number {
-  const l = BRING_AREA_LAYOUT;
+export const BRING_WEEK_LAYOUT = {
+  /** Padding around the content (`p-1`). */
+  padRem: 0.25,
+  /**
+   * The head line (`h-6`): 🎒 (1.25rem, one-em box), the day cue (2.25rem), the weekday
+   * pill and the label, 0.125rem apart (`gap-0.5`); "Mon" and "Tomorrow" fit the 3fr
+   * column at 1280x800 (e2e `weekAreaProblems`).
+   */
+  headRem: 1.5,
+  /** Gap between the head and the rows, and between two rows (`gap-1`). */
+  gapRem: 0.25,
+  /** One row of groups (`h-9`), as in the overview. */
+  rowRem: BRING_AREA_LAYOUT.rowRem,
+} as const;
+
+/** Where the area is drawn: beside today's overview list, or in today's week column. */
+export type BringAreaVariant = "overview" | "week";
+
+/**
+ * Height in rem of the 🎒 area with `rows` rows of groups. Overview: the padding plus the
+ * taller of the rows and the head beside them (which is taller in the evening, `when`).
+ * Week: the padding, the head line above the rows and the rows (the same for both `when`).
+ */
+export function bringAreaRem(
+  rows: number,
+  when: BringWhen,
+  variant: BringAreaVariant = "overview",
+): number {
   const count = Math.max(1, rows);
+  if (variant === "week") {
+    const w = BRING_WEEK_LAYOUT;
+    return 2 * w.padRem + w.headRem + count * (w.gapRem + w.rowRem);
+  }
+  const l = BRING_AREA_LAYOUT;
   const stack = count * l.rowRem + (count - 1) * l.rowGapRem;
   const head = when === "tomorrow" ? l.headTomorrowRem : l.headTodayRem;
   return 2 * l.padRem + Math.max(stack, head);
@@ -58,11 +93,14 @@ export function bringAreaRows(
   groups: number,
   budgetRem: number | null,
   when: BringWhen,
+  variant: BringAreaVariant = "overview",
 ): number {
   if (groups <= 0) return 0;
   if (budgetRem === null) return groups;
   let rows = groups;
-  while (rows > 1 && bringAreaRem(rows, when) > budgetRem + 1e-6) rows -= 1;
+  while (rows > 1 && bringAreaRem(rows, when, variant) > budgetRem + 1e-6) {
+    rows -= 1;
+  }
   return rows;
 }
 
@@ -214,13 +252,15 @@ function groupName(group: BringGroup, everyone: string): string {
 }
 
 /**
- * "→" before the day the bag is packed for (also before tomorrow's weather in the
- * evening clothing pill, T-49). Decorative, `currentColor`.
+ * The "→" that leads tomorrow's weather in the evening clothing row (`ClothingRow`, T-49),
+ * its only user since T-60c: the 🎒 area's head no longer draws it (its arrow is part of
+ * {@link DayCue}). Decorative (`aria-hidden`), muted `currentColor`, mirrored for
+ * right-to-left scripts; `testId` is the caller's test hook.
  */
 export function TowardsArrow({
-  testId = "bring-arrow",
+  testId,
 }: {
-  testId?: string;
+  testId: string;
 }): React.JSX.Element {
   return (
     <svg
@@ -239,9 +279,101 @@ export function TowardsArrow({
   );
 }
 
-/** The short weekday pill of the 🎒 area's day cue. */
-export const DAY_PILL =
-  "rounded-pill bg-surface-raised inset-ring-border text-meta text-text px-1.5 leading-tight font-black inset-ring-1";
+/**
+ * Size of the day cue: as tall as the 🎒 beside it (overview 1.5rem, so 🎒, the gap and
+ * the cue are 4.325rem in the 4.5rem head; week 1.25rem, so the head line keeps room for
+ * "Mon" and "Tomorrow"), the viewBox's 9:5 ratio.
+ */
+const DAY_CUE_SIZE: Record<BringAreaVariant, string> = {
+  overview: "h-6 w-[2.7rem]",
+  week: "h-5 w-9",
+};
+
+/**
+ * The 🎒 area's day cue for children who cannot read yet (T-60c), drawn here (original
+ * artwork, no emoji): two day cards side by side, like the board's columns with today
+ * first. The first card always wears the today ring (`--color-today-ring`, as today's
+ * column); the solid card (`--color-text`) is the day the bag is for. Evening: a ringed
+ * empty card, an arrow, then the solid card (tomorrow, "the next one"); morning: the
+ * ringed card is the solid one and the next card is only a dashed outline, no arrow
+ * ("this one, now"). Never a moon (🌙 counts sleeps, merge rule 1), no sun (🌅 🌞 ☀️ are the
+ * time of day and the "Today" button). Decorative: the weekday pill, the word and the
+ * region's name say the same. Mirrored for right-to-left scripts. Its ink is UI ink on the
+ * area's `surface-sunken` (>= 3:1 in both themes, `tokens.test.ts`), never dimmed like an
+ * emoji.
+ */
+function DayCue({
+  when,
+  variant,
+}: {
+  when: BringWhen;
+  variant: BringAreaVariant;
+}): React.JSX.Element {
+  const tomorrow = when === "tomorrow";
+  return (
+    <svg
+      aria-hidden="true"
+      data-testid="bring-day-cue"
+      data-when={when}
+      viewBox="0 0 36 20"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={`${DAY_CUE_SIZE[variant]} shrink-0 rtl:-scale-x-100`}
+    >
+      <rect
+        data-part="today"
+        x="1.75"
+        y="2.75"
+        width="11"
+        height="14.5"
+        rx="3"
+        strokeWidth="2.5"
+        className={`stroke-today-ring ${tomorrow ? "fill-none" : "fill-text"}`}
+      />
+      {tomorrow ? (
+        <>
+          <path
+            data-part="arrow"
+            d="M16 10h5.5M19 7l3 3-3 3"
+            fill="none"
+            strokeWidth="2"
+            className="stroke-text-muted"
+          />
+          <rect
+            data-part="target"
+            x="23.25"
+            y="2.75"
+            width="11"
+            height="14.5"
+            rx="3"
+            className="fill-text"
+          />
+        </>
+      ) : (
+        <rect
+          data-part="next"
+          x="24"
+          y="3.5"
+          width="9.5"
+          height="13"
+          rx="2.5"
+          fill="none"
+          strokeWidth="2.25"
+          strokeDasharray="3 2.5"
+          className="stroke-text-muted"
+        />
+      )}
+    </svg>
+  );
+}
+
+/** The short weekday pill of the 🎒 area's day cue (overview, and the week's smaller one). */
+const DAY_PILL =
+  "rounded-pill bg-surface-raised inset-ring-border text-text leading-tight font-black inset-ring-1";
+const DAY_PILL_SIZE: Record<BringAreaVariant, string> = {
+  overview: "text-meta px-1.5",
+  week: "text-caption px-1",
+};
 
 /** One group: a pill with the child's badge (none for everyone) and whole chips. */
 function GroupPill({
@@ -298,29 +430,93 @@ function GroupPill({
   );
 }
 
+/** The rows of groups: one {@link GroupPill} per group, whole chips, "+N" for the rest. */
+function GroupRows({
+  groups,
+  rows,
+  width,
+}: {
+  groups: readonly BringGroup[];
+  rows: readonly (readonly number[])[];
+  width: number | null;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  return (
+    <>
+      {rows.map((indexes) => {
+        const rowGroups = indexes.flatMap((index) => {
+          const group = groups[index];
+          return group === undefined ? [] : [group];
+        });
+        const fit = bringGroupsThatFit(
+          rowGroups.map((group) => ({
+            icons: group.icons.length,
+            badge: group.child !== null,
+          })),
+          width,
+        );
+        return (
+          <div
+            key={rowGroups.map((group) => group.child?.id ?? "").join(",")}
+            data-testid="bring-area-row"
+            className="flex h-9 min-w-0 shrink-0 items-center gap-1.5 overflow-hidden"
+          >
+            {fit.drawn.map((drawn, position) => {
+              const group = rowGroups[position];
+              if (group === undefined) return null;
+              return (
+                <GroupPill
+                  key={group.child?.id ?? "everyone"}
+                  group={group}
+                  drawn={drawn}
+                />
+              );
+            })}
+            {fit.hiddenIcons > 0 && (
+              <span
+                data-testid="bring-area-more"
+                className="text-meta text-text-muted min-w-8 shrink-0 text-center font-black"
+              >
+                {t("day.hidden.badge", { count: fit.hiddenIcons })}
+              </span>
+            )}
+          </div>
+        );
+      })}
+    </>
+  );
+}
+
 /**
- * The evening-before 🎒 area in today's overview column (T-36): a head with 🎒 and the
- * day it is for (evening: "→", tomorrow's short weekday and "Tomorrow"; morning:
- * "Today"), beside it one row per group (the neutral group for everyone first, then one per
- * child in config order: avatar badge, the child's tint and edge, the icons as chips), so
- * every child's icons show side by side, not behind a "+N". Its height is fixed by its
- * row count and variant ({@link bringAreaRem}); `maxRows` (from the column's space, `null`: one row
- * per group) caps it, and with fewer rows than groups the last row holds the rest side by
- * side. Each row measures its width and draws whole chips only (in event order), the rest
- * of a group as a plain-text "+N" ({@link bringGroupsThatFit}): a last resort for a very
- * long list. A labelled region (not a live region) whose name lists every child and icon;
- * nothing in it is interactive. Rendered only when there is something to pack. Emoji are
- * React text only (through `<Emoji>`, dimmed at night); the chips use the shared
- * {@link CHIP_DISC} (`--color-chip`, lighter at night).
+ * The evening-before 🎒 area (T-36) in today's column: a head with 🎒 and the day it is
+ * for, then one row per group (the neutral group for everyone first, then one per child
+ * in config order: avatar badge, the child's tint and edge, the icons as chips), so every
+ * child's icons show side by side, not behind a "+N".
+ *
+ * The head (decorative; the region's name says it in words): 🎒 with the {@link DayCue}
+ * pictogram for non-readers (T-60c), then in the evening tomorrow's short weekday and
+ * "Tomorrow", in the morning "Today". `variant` `overview` (today's overview column) puts
+ * the head beside the rows as a stack; `week` (today's week column, narrower) puts it on
+ * one line above them. Its height is fixed by its row count and variant
+ * ({@link bringAreaRem}); `maxRows` (from the column's space, `null`: one row per group)
+ * caps it, and with fewer rows than groups the last row holds the rest side by side. Each
+ * row measures its width and draws whole chips only (in event order), the rest of a group
+ * as a plain-text "+N" ({@link bringGroupsThatFit}): a last resort for a very long list.
+ * A labelled region (not a live region) whose name lists every child and icon; nothing
+ * in it is interactive. Rendered only when there is something to pack. Emoji are React
+ * text only (through `<Emoji>`, dimmed at night, 🎒 in a font-independent one-em box); the
+ * chips use the shared {@link CHIP_DISC} (`--color-chip`, lighter at night).
  */
 export function BringArea({
   reminder,
   format,
   maxRows = null,
+  variant = "overview",
 }: {
   reminder: BringReminder;
   format: FormatContext;
   maxRows?: number | null;
+  variant?: BringAreaVariant;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
   const ref = useRef<HTMLDivElement>(null);
@@ -336,88 +532,82 @@ export function BringArea({
   const label = t(tomorrow ? "bring.tomorrow" : "bring.today", {
     groups: groups.map((group) => groupName(group, everyone)),
   });
+  const week = variant === "week";
+  const day = tomorrow && (
+    <span
+      data-testid="bring-day"
+      className={`shrink-0 ${DAY_PILL} ${DAY_PILL_SIZE[variant]}`}
+    >
+      {formatWeekdayShort(reminder.date, format)}
+    </span>
+  );
+  const cue = (
+    <span
+      data-testid="bring-cue"
+      className={`text-caption text-text-muted max-w-full truncate font-extrabold ${
+        week ? "min-w-0" : "h-5"
+      }`}
+    >
+      {t(tomorrow ? "bring.cueTomorrow" : "bring.cueToday")}
+    </span>
+  );
   return (
     <section
       aria-label={label}
       data-testid="bring-area"
+      data-variant={variant}
       data-when={reminder.when}
       data-rows={rows.length}
       style={{
-        height: `${String(bringAreaRem(rows.length, reminder.when))}rem`,
+        height: `${String(bringAreaRem(rows.length, reminder.when, variant))}rem`,
       }}
-      className="bg-surface-sunken rounded-tile inset-ring-border flex shrink-0 items-center gap-1.5 overflow-hidden p-1.5 inset-ring-1"
+      className={`bg-surface-sunken rounded-tile inset-ring-border flex shrink-0 overflow-hidden inset-ring-1 ${
+        week ? "flex-col gap-1 p-1" : "items-center gap-1.5 p-1.5"
+      }`}
     >
       {/* Who reads can tell the day; the region's name says it for assistive tech. */}
-      <div
-        aria-hidden="true"
-        data-testid="bring-head"
-        className="flex w-18 shrink-0 flex-col items-center justify-center"
-      >
-        <Emoji
-          emoji={BRING_BAG}
-          className="flex h-7 items-center text-[1.5rem]"
-        />
-        {tomorrow && (
-          <span className="flex h-6 items-center gap-0.5">
-            <TowardsArrow />
-            <span data-testid="bring-day" className={DAY_PILL}>
-              {formatWeekdayShort(reminder.date, format)}
-            </span>
-          </span>
-        )}
-        <span
-          data-testid="bring-cue"
-          className="text-caption text-text-muted h-5 max-w-full truncate font-extrabold"
+      {week ? (
+        <div
+          aria-hidden="true"
+          data-testid="bring-head"
+          className="flex h-6 min-w-0 shrink-0 items-center gap-0.5"
         >
-          {t(tomorrow ? "bring.cueTomorrow" : "bring.cueToday")}
-        </span>
-      </div>
+          <Emoji
+            emoji={BRING_BAG}
+            className={`${EMOJI_EM_BOX} text-[1.25rem]`}
+          />
+          <DayCue when={reminder.when} variant={variant} />
+          {day}
+          {cue}
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          data-testid="bring-head"
+          className="flex w-18 shrink-0 flex-col items-center justify-center"
+        >
+          <span className="flex h-7 items-center gap-0.5">
+            <Emoji
+              emoji={BRING_BAG}
+              className={`${EMOJI_EM_BOX} text-[1.5rem]`}
+            />
+            <DayCue when={reminder.when} variant={variant} />
+          </span>
+          {day !== false && (
+            <span className="flex h-6 items-center">{day}</span>
+          )}
+          {cue}
+        </div>
+      )}
       <div
         ref={ref}
         aria-hidden="true"
         data-testid="bring-groups"
-        className="flex min-w-0 flex-1 basis-0 flex-col justify-center gap-1"
+        className={`flex min-w-0 flex-col gap-1 ${
+          week ? "shrink-0" : "flex-1 basis-0 justify-center"
+        }`}
       >
-        {rows.map((indexes) => {
-          const rowGroups = indexes.flatMap((index) => {
-            const group = groups[index];
-            return group === undefined ? [] : [group];
-          });
-          const fit = bringGroupsThatFit(
-            rowGroups.map((group) => ({
-              icons: group.icons.length,
-              badge: group.child !== null,
-            })),
-            width,
-          );
-          return (
-            <div
-              key={rowGroups.map((group) => group.child?.id ?? "").join(",")}
-              data-testid="bring-area-row"
-              className="flex h-9 min-w-0 items-center gap-1.5 overflow-hidden"
-            >
-              {fit.drawn.map((drawn, position) => {
-                const group = rowGroups[position];
-                if (group === undefined) return null;
-                return (
-                  <GroupPill
-                    key={group.child?.id ?? "everyone"}
-                    group={group}
-                    drawn={drawn}
-                  />
-                );
-              })}
-              {fit.hiddenIcons > 0 && (
-                <span
-                  data-testid="bring-area-more"
-                  className="text-meta text-text-muted min-w-8 shrink-0 text-center font-black"
-                >
-                  {t("day.hidden.badge", { count: fit.hiddenIcons })}
-                </span>
-              )}
-            </div>
-          );
-        })}
+        <GroupRows groups={groups} rows={rows} width={width} />
       </div>
     </section>
   );

@@ -136,16 +136,24 @@ einpacken" / "Pack for tomorrow"), after midnight the not yet started ones of th
 ("Heute mitbringen" / "Today bring"; all-day events until `bands.middayStart`); an
 event's icons leave when it starts, the area disappears when nothing is left.
 
-- **Place:** today's overview column, between the events (or "+N") and the meal plates;
-  never in the other columns or the week view. The list above gives way by the space rule
-  (fold, shrink, then "+N"), the area itself never scrolls or wraps.
+- **Place:** today's overview column, between the events (or "+N") and the meal plates,
+  and (T-60c) in the evening only a compact one in today's week column below its tiles
+  (from midnight the week has none: today's tiles carry their chips); never in the other
+  columns. The overview's list gives way by the space rule (fold, shrink, then "+N"); in
+  the week the tiles come first and the area keeps one row until they leave height over.
+  The area itself never scrolls or wraps.
 - **Anatomy:** `--color-surface-sunken` with a 1px `--color-border` ring, radius
   `--radius-tile`, 6px padding. At the start a head (72px wide, centred) says the day,
-  so evening and morning never look alike: 🎒 (24px); in the evening below it an arrow
-  (16px, `--color-text-muted`, as in the countdown) with tomorrow's short weekday in a
-  small raised pill ("Di" / "Tue", `--text-meta`, 900), then "Morgen" / "Tomorrow"
-  (`--text-caption`, muted); in the morning only "Heute" / "Today" below the 🎒. Never 🌙
-  (moons count sleeps only). Beside the head **one row per group** (36px high, 4px
+  so evening and morning never look alike: 🎒 (24px) with the **day cue** beside it (a
+  drawn pictogram for non-readers, as tall as the 🎒 (overview 24x43px, week 20x36px): two day cards like the board's columns, today
+  first in `--color-today-ring`; the solid `--color-text` card is the day the bag is for:
+  evening ringed empty card, muted arrow, solid card; morning the ringed card solid, the
+  next one a heavy dashed muted outline); in the evening below them tomorrow's short weekday in
+  a small raised pill ("Di" / "Tue", `--text-meta`, 900), then "Morgen" / "Tomorrow"
+  (`--text-caption`, muted); in the morning only "Heute" / "Today". Never 🌙 (moons count
+  sleeps only), no sunrise (🌅 is the morning). Week variant: 4px padding, the head on one
+  24px line above full-width rows (🎒 20px, the cue, the pill in `--text-caption`, the
+  word). Beside the head **one row per group** (36px high, 4px
   apart): the group for everyone first (`--color-surface-raised` pill, 1px ring, no
   badge), then one per child in config order (the child's tint, a 2px ring in the
   child's colour, its 32px avatar badge). Icons as 28px chips (`--color-chip`, 1px

@@ -22,7 +22,8 @@ import {
 import { Board } from "./Board";
 
 /*
- * The 🎒 area on the board (T-36): built from the minute clock, so it switches at
+ * The 🎒 area on the board (T-36; in the week view too since T-60c): built from the
+ * minute clock, so it switches at
  * eveningStart, at midnight (useToday) and at each event's start without a reload, also
  * offline on persisted data. Only `Date` is faked (advancing with real time, so TanStack
  * and the persister's throttle keep working); the minute clock is woken with
@@ -105,7 +106,7 @@ afterEach(() => {
 });
 
 describe("Board: the 🎒 area", () => {
-  it("appears at eveningStart in today's column only, not in the week view", async () => {
+  it("appears at eveningStart in today's column only, in the overview and (evening only) the week view", async () => {
     vi.setSystemTime(at("2026-11-22T16:59:00+01:00"));
     renderBoard();
     await screen.findByTestId("board-ready");
@@ -121,9 +122,34 @@ describe("Board: the 🎒 area", () => {
     expect(columns[0]?.contains(region)).toBe(true);
     expect(screen.getAllByTestId("bring-area")).toHaveLength(1);
 
+    // The week view: the compact area, from the same reminder, in today's column only.
     fireEvent.click(screen.getByRole("button", { name: "Week" }));
     expect(screen.getByTestId("week-board")).toBeInTheDocument();
+    const week = screen.getByRole("region", {
+      name: "Pack for tomorrow: Mia 🩱 🧴 and Ben 👟",
+    });
+    expect(week).toHaveAttribute("data-variant", "week");
+    const weekColumns = screen.getAllByTestId("day-column");
+    expect(weekColumns).toHaveLength(7);
+    expect(weekColumns[0]?.contains(week)).toBe(true);
+    expect(screen.getAllByTestId("bring-area")).toHaveLength(1);
+
+    // Midnight in the week view: the week's area is for the evening only, so it leaves
+    // (the overview packs for today then).
+    wakeAt("2026-11-23T00:00:00+01:00");
+    await waitFor(() => {
+      expect(screen.getAllByTestId("day-column")[0]).toHaveAttribute(
+        "data-date",
+        "2026-11-23",
+      );
+    });
     expect(area()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Today" }));
+    expect(
+      await screen.findByRole("region", {
+        name: "Today bring: Mia 🩱 🧴 and Ben 👟",
+      }),
+    ).toHaveAttribute("data-variant", "overview");
   });
 
   it("before eveningStart shows today's not yet started events", async () => {

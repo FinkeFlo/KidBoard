@@ -6,6 +6,8 @@ import { ChildAvatar } from "../components/ChildAvatar";
 import { resolveTileTint, tileTintStyle } from "../components/childTint";
 import { Emoji } from "../components/Emoji";
 import { childrenOf, EventTile, showsBring } from "../components/EventTile";
+import { BringArea } from "../day/BringArea";
+import type { BringReminder } from "../day/buildBringReminder";
 import {
   MoreLater,
   PastStrip,
@@ -23,7 +25,12 @@ import type { BoardWeather, DayWeather } from "../weather/buildBoardWeather";
 import { WeatherChip, weatherName } from "../weather/WeatherChip";
 import { chronological, type WeekDay } from "./buildWeekModel";
 import { MealRows } from "./MealRows";
-import { fitWeekColumn, WEEK_SIZES, WEEK_WIDE_SIZES } from "./weekCapacity";
+import {
+  fitWeekColumn,
+  WEEK_SIZES,
+  WEEK_WIDE_SIZES,
+  weekBringRows,
+} from "./weekCapacity";
 
 /** 🌙 counts sleeps and nothing else (merge rule 1); one per night still to sleep. */
 const MOON = "🌙";
@@ -43,6 +50,7 @@ function WeekColumn({
   countdown,
   weather,
   weatherRow,
+  reminder,
 }: {
   day: WeekDay;
   childList: readonly Child[];
@@ -51,23 +59,54 @@ function WeekColumn({
   weather: DayWeather | undefined;
   /** The board shows weather: every column keeps the weather line. */
   weatherRow: boolean;
+  /** Today only: the 🎒 area (T-60c), shown in the evening when there is something to pack. */
+  reminder: BringReminder | undefined;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const headingId = useId();
   const listRef = useRef<HTMLUListElement>(null);
   const measured = useContentHeight(listRef);
+  // List and 🎒 area together: their sum does not depend on how many rows the area draws.
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const body = useContentHeight(bodyRef);
+  const sizes = day.isToday ? WEEK_WIDE_SIZES : WEEK_SIZES;
+  // Evening only: tomorrow's lists are on tomorrow's tiles alone; in the morning today's
+  // tiles carry their chips already, and the area would cost them their two-line step.
+  const bring =
+    day.isToday &&
+    reminder !== undefined &&
+    reminder.when === "tomorrow" &&
+    reminder.groups.length > 0
+      ? reminder
+      : undefined;
   // The strip's icon area is the list's width less the check mark's lead: the fit and the
   // strip use this one number, so the rows the fit grants are the rows the strip draws.
   const listWidth = useContentWidth(listRef);
   const stripArea =
     listWidth === null ? null : Math.max(0, listWidth - WEEK_STRIP_LEAD_REM);
+  // Tiles with bring chips are taller (a chip row of their own).
+  const withBring = day.events.filter((item) =>
+    showsBring(item.event, item.status),
+  );
+  // The tiles first: the area grows beyond one row only into height they leave over.
+  const bringRows =
+    bring === undefined
+      ? 0
+      : weekBringRows(
+          bring.groups.length,
+          bring.when,
+          body === null ? null : body.height / body.rem,
+          day.events,
+          withBring,
+          sizes,
+          stripArea,
+        );
   const fit = fitWeekColumn(
     day.events,
     measured === null ? null : measured.height / measured.rem,
-    // Tiles with bring chips are taller (a chip row of their own).
-    day.events.filter((item) => showsBring(item.event, item.status)),
+    withBring,
     // Today's column is wider: the emoji beside the text, two-line titles.
-    day.isToday ? WEEK_WIDE_SIZES : WEEK_SIZES,
+    sizes,
     stripArea,
   );
   const shown = chronological(fit.visible);
@@ -180,53 +219,67 @@ function WeekColumn({
           </span>
         </div>
       </div>
-      <ul
-        ref={listRef}
-        data-testid="column-events"
-        className="@container -mx-1.5 flex min-h-0 flex-1 basis-0 flex-col gap-2 overflow-hidden px-1.5 pt-2 pb-1.5"
+      <div
+        ref={bodyRef}
+        data-testid="column-body"
+        className="flex min-h-0 flex-1 basis-0 flex-col gap-2"
       >
-        {past.length > 0 && (
-          <li className="min-w-0 shrink-0">
-            <PastStrip
+        <ul
+          ref={listRef}
+          data-testid="column-events"
+          className="@container -mx-1.5 flex min-h-0 flex-1 basis-0 flex-col gap-2 overflow-hidden px-1.5 pt-2 pb-1.5"
+        >
+          {past.length > 0 && (
+            <li className="min-w-0 shrink-0">
+              <PastStrip
+                variant="week"
+                items={past}
+                // Every icon is a candidate once the width is known (the rows the fit
+                // granted and the width decide); until then a conservative two.
+                icons={
+                  stripArea === null
+                    ? past.slice(0, WEEK_STRIP_UNMEASURED_ICONS)
+                    : past
+                }
+                hidden={
+                  stripArea === null
+                    ? Math.max(0, past.length - WEEK_STRIP_UNMEASURED_ICONS)
+                    : 0
+                }
+                rows={fit.stripRows}
+                areaRem={stripArea}
+              />
+            </li>
+          )}
+          {shown.map((item) => (
+            <li key={item.event.id} className="min-w-0">
+              <EventTile
+                event={item.event}
+                childList={childList}
+                format={format}
+                status={item.status}
+                continues={item.continues}
+                timeOfDay={item.timeOfDay}
+                size={fit.size}
+              />
+            </li>
+          ))}
+          {fit.hidden.length > 0 && (
+            <MoreLater
               variant="week"
-              items={past}
-              // Every icon is a candidate once the width is known (the rows the fit
-              // granted and the width decide); until then a conservative two.
-              icons={
-                stripArea === null
-                  ? past.slice(0, WEEK_STRIP_UNMEASURED_ICONS)
-                  : past
-              }
-              hidden={
-                stripArea === null
-                  ? Math.max(0, past.length - WEEK_STRIP_UNMEASURED_ICONS)
-                  : 0
-              }
-              rows={fit.stripRows}
-              areaRem={stripArea}
+              items={chronological(fit.hidden).map((item) => item.event)}
             />
-          </li>
-        )}
-        {shown.map((item) => (
-          <li key={item.event.id} className="min-w-0">
-            <EventTile
-              event={item.event}
-              childList={childList}
-              format={format}
-              status={item.status}
-              continues={item.continues}
-              timeOfDay={item.timeOfDay}
-              size={fit.size}
-            />
-          </li>
-        ))}
-        {fit.hidden.length > 0 && (
-          <MoreLater
+          )}
+        </ul>
+        {bring !== undefined && (
+          <BringArea
+            reminder={bring}
+            format={format}
+            maxRows={bringRows}
             variant="week"
-            items={chronological(fit.hidden).map((item) => item.event)}
           />
         )}
-      </ul>
+      </div>
       <MealRows meals={day.meals} />
     </section>
   );
@@ -241,6 +294,11 @@ export interface WeekBoardProps {
   countdown?: WeekCountdown | undefined;
   /** Weather chips per day (T-49), for the days inside the forecast. */
   weather?: BoardWeather | undefined;
+  /**
+   * The 🎒 area (T-60c, from `buildBringReminder` like the overview's): drawn in today's
+   * column only, in the evening (`when: "tomorrow"`), when it has something to pack.
+   */
+  bring?: BringReminder | undefined;
 }
 
 /**
@@ -250,7 +308,12 @@ export interface WeekBoardProps {
  * tiles with child badges, a title (where the column is wide enough) and a time-of-day symbol, meals as a
  * three-row list. How many tiles fit is measured per column (`fitWeekColumn`): finished
  * events fold into the "done" strip first, then the tiles shrink, and only then the least
- * important upcoming events become "+N" with their small icons. Presentational.
+ * important upcoming events become "+N" with their small icons. Today's column can carry
+ * the compact 🎒 area below its list in the evening (T-60c; tomorrow's lists from the same
+ * reminder as the overview's,
+ * a `shrink-0` sibling outside the measured list, so the fit counts it): at least one row,
+ * one more per group only where the tiles leave the height over (`weekBringRows`).
+ * Presentational.
  */
 export function WeekBoard({
   days,
@@ -258,6 +321,7 @@ export function WeekBoard({
   format,
   countdown,
   weather,
+  bring,
 }: WeekBoardProps): React.JSX.Element {
   const { t } = useTranslation();
   return (
@@ -276,6 +340,7 @@ export function WeekBoard({
           countdown={countdown}
           weather={weather?.days.get(day.date)}
           weatherRow={weather !== undefined && weather.days.size > 0}
+          reminder={day.isToday ? bring : undefined}
         />
       ))}
     </div>
