@@ -9,7 +9,10 @@
   `no-danger`, `eslint-plugin-simple-import-sort`), Prettier 3 +
   `prettier-plugin-tailwindcss`, EditorConfig.
 * **Git hooks:** lefthook (single binary, no `.husky` scripts) running Prettier/ESLint on
-  staged files and commitlint (`@commitlint/config-conventional`) on commit-msg.
+  staged files and commitlint (`@commitlint/config-conventional`) on commit-msg. The
+  structural rules (type, subject, blank line) are errors because release-please reads
+  them; the pure length limits (header, body and footer lines, 100) only warn since
+  2026-12-07, so a header a few characters too long does not block a commit.
   Chosen over husky + lint-staged: one tool, one config file.
 * **CI:** GitHub Actions – pnpm install with cache, lint, typecheck, test, build,
   Playwright smoke (Chromium), gitleaks secret scan. Third-party actions pinned to commit
